@@ -205,10 +205,17 @@ export function cutProject(project: Project, request: AutoRequest, analyses: Ana
       }
       retained.push(next)
       const midpoint = (range.start + range.end) / 2 / fps
-      treatment(next, scenes.find(s => s.start <= midpoint && s.end > midpoint), asset, request)
+      if (options.colour && asset.kind === 'video' && project.style?.grade && !next.grade) next.grade = project.style.grade
+      else treatment(next, scenes.find(s => s.start <= midpoint && s.end > midpoint), asset, request)
       if (options.captions && speech) {
         replaced.add(c.id)
-        titles.push(...captions(next, words, fps, options.style === 'Talking head'))
+        const group = captions(next, words, fps, options.style === 'Talking head')
+        if (project.style) for (const title of group) {
+          title.y = project.style.captionY
+          title.title!.font = project.style.font
+          title.title!.size = project.style.size
+        }
+        titles.push(...group)
       }
       position = end(next)
     }

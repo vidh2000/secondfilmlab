@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Player, type PlayerRef } from '@remotion/player'
 import { Maximize, Pause, Play, StepBack, StepForward } from 'lucide-react'
-import type { Asset, AutoOptions, ChatRequest, ChatResult, Clip, Passage, Track, Workspace, Writing } from '../project'
+import { research, type Asset, type AutoOptions, type ChatRequest, type ChatResult, type Clip, type Passage, type Track, type Workspace, type Writing } from '../project'
 import { AnalysisPanel, AutoEdit } from './AutoEdit'
+import { ReviewButton, ReviewPanel } from './Review'
 import { end, fits, lengthFrames, newClip, place, remove, sourceFrames, split } from '../timeline'
 import { Film } from '../video/Film'
 import { speechTimes } from '../video/audio'
@@ -114,7 +115,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   }
 
   function select(c: Clip) {
-    if (panel === 'Analysis' || c.captionOf) setPanel('Clip')
+    if (panel === 'Analysis' || panel === 'Review' || c.captionOf) setPanel('Clip')
     player.current?.pause()
     setSource(false)
     setBypass(undefined)
@@ -201,7 +202,8 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
 
   useEffect(() => {
     if (!project.auto && panel === 'Analysis') setPanel('Clip')
-  }, [project.auto, panel])
+    if (!project.review && panel === 'Review') setPanel('Clip')
+  }, [project.auto, project.review, panel])
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -219,6 +221,10 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
       } else if (k === ' ' && !source) player.current?.toggle()
       else if (k === 'arrowleft') seek(now - (e.shiftKey ? fps : 1))
       else if (k === 'arrowright') seek(now + (e.shiftKey ? fps : 1))
+      else if (k === 'arrowup' || k === 'arrowdown') {
+        const cuts = tracks.flatMap(t => t.clips.flatMap(c => [c.start, end(c)]))
+        seek(k === 'arrowup' ? Math.max(0, ...cuts.filter(f => f < now)) : Math.min(length - 1, ...cuts.filter(f => f > now)))
+      }
       else if (k === 'home') seek(0)
       else if (k === 'end') seek(length - 1)
       else if (k === 's') cut()
@@ -309,10 +315,11 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
       </section>
       <section className="sidebar">
         {writing ? <h2>Codex</h2> : <div className="switch">
-          {['Clip', 'Script', ...(project.auto ? ['Analysis'] : []), 'Codex'].map(name => <button key={name} aria-pressed={panel === name}
+          {['Clip', 'Script', ...(project.auto ? ['Analysis'] : []), ...(project.review ? ['Review'] : []), 'Codex'].map(name => <button key={name} aria-pressed={panel === name}
             onClick={() => { setBypass(undefined); setPanel(name) }}>{name}</button>)}
         </div>}
         {!writing && panel === 'Analysis' && <AnalysisPanel project={project} seek={seek} load={load} />}
+        {!writing && panel === 'Review' && project.review && <ReviewPanel project={project} seek={seek} />}
         {!writing && panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} assets={assets.filter(a => !missing.includes(a.id))} fps={fps} update={update} applyCaptionStyle={applyCaptionStyle}
           clean={(strength, room, all) => load(() => window.lab.cleanVoice(clip!.id, strength, room, all))}
           bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />}
@@ -322,21 +329,30 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
             const text = e.target.value
             if (text !== (project.script ?? '')) edit(tracks, text)
           }} />}
-        <Chat ref={generate} visible={writing || (page === 'Edit' && panel === 'Codex')} send={chat} onModel={setModel} />
+        <Chat ref={generate} visible={writing || (page === 'Edit' && panel === 'Codex')} send={chat} onModel={setModel}
+          saveNote={(text, done) => load(async () => {
+            const style = project.style ?? research
+            const notes = [style.notes, text].filter(Boolean).join('\n')
+            const next = await window.lab.saveStyle({ ...style, notes }, 'project')
+            done()
+            return next
+          })} />
       </section>
     </div>
     <Timeline tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
-      autoEdit={<AutoEdit project={project} selected={clip} {...model} defaults={defaults} pause={() => player.current?.pause()}
+      autoEdit={<><AutoEdit project={project} load={load} selected={clip} {...model} defaults={defaults} pause={() => player.current?.pause()}
         run={request => load(async () => {
           const next = await window.lab.autoEdit(request)
           if (next) {
-            setPanel('Analysis')
+            setPanel(request.analyseOnly || !next.project.review ? 'Analysis' : 'Review')
             setClipId(undefined)
             setBypass(undefined)
             seek(request.scope === 'range' ? request.from : request.scope === 'clip' ? clip?.start ?? 0 : 0)
           }
           return next
-        })} />}
+        })} />
+        <ReviewButton project={project} {...model} load={load} pause={() => player.current?.pause()}
+          show={() => { setBypass(undefined); setSource(false); setPanel('Review') }} /></>}
       insert={insert} edit={edit} preview={setDraft} split={cut} duplicate={duplicate} remove={discard} />
   </main>
 }

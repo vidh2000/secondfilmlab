@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { Asset, Candidate, Clip, Crop, Sound, VisualQuery } from '../project'
+import type { Grade, ModelChoice, Preference, ReviewRequest, Style, StyleBook } from '../project'
 import type { AutoRequest, ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace, Writing } from '../project'
 
 function listen<T>(channel: string, callback: (data: T) => void) {
@@ -9,6 +10,20 @@ function listen<T>(channel: string, callback: (data: T) => void) {
 }
 
 const api = {
+  styles: (): Promise<StyleBook> => ipcRenderer.invoke('styles'),
+  saveStyle: (style: Style, mode: 'project' | 'save' | 'default', observations?: string): Promise<Workspace> =>
+    ipcRenderer.invoke('style-save', style, mode, observations),
+  remember: (preference: Preference): Promise<void> => ipcRenderer.invoke('remember', preference),
+  saveGrade: (name: string, grade: Grade): Promise<Record<string, Grade>> => ipcRenderer.invoke('grade-save', name, grade),
+  inspiration: (): Promise<void> => ipcRenderer.invoke('inspiration'),
+  importReferences: (folder: boolean): Promise<{ book: StyleBook; ids: string[]; text: string } | undefined> =>
+    ipcRenderer.invoke('reference-import', folder),
+  removeReference: (id: string): Promise<StyleBook> => ipcRenderer.invoke('reference-remove', id),
+  analyseStyle: (profile: Style, choice: ModelChoice & { codex: boolean }):
+    Promise<{ book: StyleBook; profile: Style; status: string; observations?: string }> => ipcRenderer.invoke('style-analyse', profile, choice),
+  onStyleProgress: (callback: (p: Progress) => void) => listen('style-progress', callback),
+  review: (request: ReviewRequest): Promise<Workspace | undefined> => ipcRenderer.invoke('review', request),
+  showEvidence: (kind: 'reference' | 'review', id: string): Promise<void> => ipcRenderer.invoke('show-evidence', kind, id),
   sounds: (): Promise<Sound[]> => ipcRenderer.invoke('sounds'),
   importSounds: (type: Sound['type'], tags: string): Promise<{ sounds: Sound[]; errors: string[] }> =>
     ipcRenderer.invoke('import-sounds', type, tags),

@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { ArrowUp, Power, RefreshCw, Square } from 'lucide-react'
-import type { ChatMessage, ChatResult, ChatSession, Passage } from '../project'
+import { ArrowUp, BookmarkPlus, Power, RefreshCw, Square, X } from 'lucide-react'
+import type { ChatMessage, ChatResult, ChatSession, Passage, Preference } from '../project'
 
 const lab = window.lab
 
@@ -20,8 +20,9 @@ function Activity({ stage }: { stage: string }) {
 
 export type Generate = (text: string, passage?: Passage) => void
 
-export function Chat({ visible, send, ref, onModel }: {
+export function Chat({ visible, send, ref, onModel, saveNote }: {
   ref: Ref<Generate>
+  saveNote: (text: string, done: () => void) => void
   onModel: (selection: { model: string; effort?: string }) => void
   visible: boolean
   send: (text: string, model: string, effort?: string, passage?: Passage) => Promise<ChatResult>
@@ -39,6 +40,8 @@ export function Chat({ visible, send, ref, onModel }: {
   const [stage, setStage] = useState('')
   const [error, setError] = useState('')
   const [changed, setChanged] = useState(false)
+  const [preference, suggest] = useState<Preference>()
+  const [saved, setSaved] = useState('')
   const log = useRef<HTMLDivElement>(null)
 
   useEffect(() => onModel({ model, effort }), [model, effort, onModel])
@@ -57,9 +60,24 @@ export function Chat({ visible, send, ref, onModel }: {
 
   useEffect(() => {
     if (visible && log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [visible, messages, stream, summary, stage, error])
+  }, [visible, messages, stream, summary, stage, error, saved, !!preference])
+
+  function savedTo(place: string) {
+    setSaved(place)
+    suggest(undefined)
+  }
+
+  async function remember() {
+    if (!preference) return
+    setError('')
+    try {
+      await lab.remember(preference)
+      savedTo('Saved in STYLE.md · applies across projects')
+    } catch (error) { setError(reason(error)) }
+  }
 
   async function connect(fresh = false) {
+    savedTo('')
     setStage('Connecting')
     setError('')
     setChanged(false)
@@ -84,10 +102,7 @@ export function Chat({ visible, send, ref, onModel }: {
     if (stage || !text) return
     const active = session ?? await connect()
     if (!active) return
-    if (prompt && active.legacy) {
-      setError('Choose New chat to enable the writing tools, then try again.')
-      return
-    }
+    savedTo('')
     const selected = active.models.includes(model) ? model : active.models[0]
     const options = active.efforts[selected]
     if (!prompt) setInput('')
@@ -99,6 +114,7 @@ export function Chat({ visible, send, ref, onModel }: {
       const result = await send(text, selected, effort ?? (options.includes('high') ? 'high' : options[0]), passage)
       if (result.text) setMessages(old => [...old, { role: 'codex', text: result.text }])
       setChanged(!!result.workspace)
+      suggest(result.preference)
     } catch (error) {
       setError(reason(error))
       if (!prompt) setInput(text)
@@ -132,15 +148,33 @@ export function Chat({ visible, send, ref, onModel }: {
     <div className="conversation" ref={log} aria-label="Project conversation">
       {!session && <>
         <h2>Codex</h2>
-        <p>Use your ChatGPT login to write and edit. Messages and generation actions let Codex read your sources, notes, script, timeline and media metadata.</p>
+        <p>Use your ChatGPT login to write and edit. Codex can read your project, shared style guides and selected reference sheets.</p>
         <p>Manual editing works offline.</p>
         {!stage && <button className="primary" onClick={() => connect()}>Connect Codex</button>}
       </>}
       {session && messages.map(({ role, text }, index) =>
-        <div key={index} className={role}><strong>{role === 'user' ? 'You' : 'Codex'}</strong><p>{text}</p></div>)}
-      {session?.legacy && !error && <p>Choose New chat to enable the latest audio and visual tools.</p>}
+        <div key={index} className={role}>
+          {role === 'user' && !stage && <button className="plain bookmark" title="Save as an editing preference"
+            onClick={() => { setSaved(''); suggest({ text }) }}><BookmarkPlus /></button>}
+          <strong>{role === 'user' ? 'You' : 'Codex'}</strong><p>{text}</p>
+        </div>)}
+      {session?.legacy && !error && <p>Choose New chat to enable reference inspection and preference suggestions.</p>}
       {stream && <div><strong>Codex</strong><p>{stream}</p></div>}
       {changed && <small>Project updated · Ctrl+Z to undo</small>}
+      {session && saved && <small>{saved}</small>}
+      {session && preference && !stage && <div className="preference">
+        <div className="row"><strong>Remember this preference?</strong>
+          <button className="plain" title="Dismiss" onClick={() => suggest(undefined)}><X /></button></div>
+        {preference.replaces && <p>Shared preference to replace — {preference.replaces}</p>}
+        <textarea aria-label="Editing preference" rows={3} value={preference.text}
+          onChange={e => suggest({ ...preference, text: e.target.value })} />
+        <div className="row">
+          <button disabled={!preference.text.trim()} onClick={() => saveNote(preference.text.trim(),
+            () => savedTo('Saved in project notes · Ctrl+Z to undo'))}>This project</button>
+          <button className="primary" disabled={!preference.text.trim()} onClick={remember}>
+            {preference.replaces ? 'Replace in STYLE.md' : 'All projects'}</button>
+        </div>
+      </div>}
       {stage && <Activity stage={stage} />}
       {summary && <p className="summary">{summary}</p>}
       {error && <p className="chat-error" role="alert">{error}</p>}

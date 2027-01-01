@@ -40,6 +40,9 @@ function Field({ label, value, min, max, change, slider }: {
 
 export function Inspector({ clip, asset, assets, fps, update, bypass, compare, applyCaptionStyle, clean }: Props) {
   const [colour, showColour] = useState(false)
+  const [personal, setPersonal] = useState<Record<string, Grade>>({})
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
   if (!clip) return <section className="inspector">
     <h2>Properties</h2>
     <div className="empty"><MousePointer2 /><p>Select a timeline clip to edit it.</p></div>
@@ -57,7 +60,10 @@ export function Inspector({ clip, asset, assets, fps, update, bypass, compare, a
   return <section className="inspector">
     <div className="switch">
       <button aria-pressed={!video || !colour} onClick={() => showColour(false)}>Properties</button>
-      {video && <button aria-pressed={colour} onClick={() => showColour(true)}>Colour / Lighting</button>}
+      {video && <button aria-pressed={colour} onClick={() => {
+        showColour(true)
+        window.lab.styles().then(book => setPersonal(book.grades)).catch(e => setError(e.message))
+      }}>Colour / Lighting</button>}
     </div>
     {video && colour ? <>
       <div className="row">
@@ -65,9 +71,19 @@ export function Inspector({ clip, asset, assets, fps, update, bypass, compare, a
         <button className="plain" onClick={() => update({ grade: undefined })}><RotateCcw />Reset</button>
       </div>
       <div className="presets">
-        {Object.entries(presets).map(([label, preset]) => <button key={label}
+        {Object.entries({ ...presets, ...personal }).map(([label, preset]) => <button key={label}
           onClick={() => update({ grade: preset })}>{label}</button>)}
       </div>
+      <div className="row">
+        <input placeholder="Preset name" value={name} onChange={e => setName(e.target.value)} />
+        <button disabled={!name.trim() || Object.hasOwn(presets, name.trim())} onClick={() =>
+          window.lab.saveGrade(name.trim(), grade).then(grades => {
+            setPersonal(grades)
+            setName('')
+            setError('')
+          }).catch(e => setError(e.message))}>{Object.hasOwn(personal, name.trim()) ? 'Replace' : 'Save'}</button>
+      </div>
+      {error && <small>{error}</small>}
       {(Object.keys(original) as (keyof Grade)[]).map(key =>
         <Field key={key} label={key[0].toUpperCase() + key.slice(1)} slider
           min={key === 'intensity' ? 0 : -100} max={100} value={grade[key]}

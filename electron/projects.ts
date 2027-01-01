@@ -9,10 +9,14 @@ import { addBeats, beatVersion } from './beats'
 const folders = ['media', 'cache', 'graphics', 'sources', 'audio', 'exports']
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 
-export async function writeJson(file: string, value: unknown) {
+export function writeJson(file: string, value: unknown) {
+  return writeText(file, JSON.stringify(value, null, 2) + '\n')
+}
+
+export async function writeText(file: string, text: string) {
   const tmp = file + '.' + randomUUID() + '.tmp'
   try {
-    await writeFile(tmp, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', flush: true })
+    await writeFile(tmp, text, { flag: 'wx', flush: true })
     await rename(tmp, file)
   } catch (error) {
     await rm(tmp, { force: true })
@@ -134,10 +138,10 @@ export class Session {
   private redo: Project[] = []
   private constructor(readonly directory: string, public project: Project, readonly missing: string[]) {}
 
-  static async create(root: string, input: Details) {
+  static async create(root: string, input: Details, style?: Project['style']) {
     const now = new Date().toISOString()
     const project: Project = {
-      version: 1, id: randomUUID(), ...details(input), created: now, updated: now, assets: [], tracks: emptyTimeline(),
+      version: 1, id: randomUUID(), ...details(input), style, created: now, updated: now, assets: [], tracks: emptyTimeline(),
     }
     // The suffix keeps duplicate titles distinct and avoids reserved Windows filenames.
     const slug = project.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').slice(0, 60)
@@ -178,7 +182,7 @@ export class Session {
     return this.commit(input && details(input))
   }
 
-  edit(tracks: Track[], changes?: Details | { assets?: Asset[]; script?: string; writing?: Writing; auto?: AutoReport }) {
+  edit(tracks: Track[], changes?: Details | Pick<Partial<Project>, 'assets' | 'script' | 'writing' | 'auto' | 'style' | 'review'>) {
     if (changes && 'script' in changes && changes.script !== undefined && typeof changes.script !== 'string') throw new Error('Invalid script.')
     if (changes && 'writing' in changes && changes.writing !== undefined) validateWriting(changes.writing)
     validateTimeline({ ...this.project, ...changes, tracks })
@@ -194,7 +198,8 @@ export class Session {
     const to = direction === 'undo' ? this.redo : this.undo
     const next = from.at(-1)
     if (next) {
-      await this.commit({ ...next, script: next.script, writing: next.writing, auto: next.auto }, to)
+      await this.commit({ ...next, script: next.script, writing: next.writing, auto: next.auto,
+        review: next.review, style: next.style }, to)
       from.pop()
     }
   }
@@ -202,6 +207,9 @@ export class Session {
   // Only advance in-memory state after the replacement succeeds.
   private async commit(change?: Partial<Project>, history?: Project[]) {
     const project = { ...this.project, ...change, updated: new Date().toISOString() }
+    if (!history && project.review && !change?.review && (change?.tracks || change?.format)) {
+      project.review = { ...project.review, stale: true }
+    }
     await writeJson(join(this.directory, 'project.json'), project)
     if (change) {
       const stack = history ?? this.undo

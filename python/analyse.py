@@ -129,6 +129,10 @@ def load_model(name, device):
 
 
 def analyse(job):
+    if job.get("evidence"):
+        from evidence import evidence
+        print(json.dumps({"results": evidence(job, open_media, report)}), flush=True)
+        return
     model = None
     results = []
     for item in job["items"]:

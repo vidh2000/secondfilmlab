@@ -26,7 +26,7 @@ function localBrowser() {
 }
 
 export async function exportFilm(directory: string, project: Project, output: string,
-  signal: AbortSignal, report: (progress: Progress) => void) {
+  signal: AbortSignal, report: (progress: Progress) => void, draft = false) {
   const browserExecutable = localBrowser()
   const ids = new Set(project.tracks.flatMap(row => row.clips.flatMap(c => [c.assetId, c.dry ? undefined : c.voiceId])))
   const assets = project.assets.filter(asset => ids.has(asset.id))
@@ -73,22 +73,24 @@ export async function exportFilm(directory: string, project: Project, output: st
       await renderMedia({
         ...options, composition, outputLocation: temp,
         codec: 'h264', audioCodec: 'aac', audioBitrate: '192K', enforceAudioTrack: true,
-        jpegQuality: 94, concurrency: Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2))),
+        scale: draft ? 1 / 3 : 1, jpegQuality: draft ? 82 : 94,
+        concurrency: Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2))),
         ...(gpu ? { hardwareAcceleration: 'required', videoBitrate: '16M' } as const
           : { x264Preset: 'veryfast', crf: 18 } as const),
         onProgress: ({ progress, stitchStage }) => {
           const index = Math.floor(progress * 100)
           if (last === index) return
           last = index
-          report({ stage: stitchStage === 'muxing' ? 'Finishing' : 'Rendering',
+          report({ stage: draft ? 'Rendering review copy' : stitchStage === 'muxing' ? 'Finishing' : 'Rendering',
             name: gpu ? 'H.264 · NVENC' : 'H.264 · CPU', index, total: 100 })
         },
       })
     }
     try {
-      await render(true)
+      await render(!draft)
     } catch (error) {
-      if (signal.aborted || !/nvenc|nvidia|hardware.accelerat|opening encoder/i.test(String(error))) throw error
+      if (draft || signal.aborted || !/nvenc|nvidia|hardware.accelerat|opening encoder/i.test(String(error))) throw error
+      await rm(temp, { force: true })
       await render(false)
     }
     signal.throwIfAborted()

@@ -14,10 +14,10 @@ export function sample(directory: string, id: string, index: number) {
   return join(directory, 'cache', id + '-' + index + '.jpg')
 }
 
-function worker(input: object, signal: AbortSignal, report: Report) {
+export function worker<T = Analysis[]>(input: object, signal: AbortSignal, report: Report) {
   const root = join(__dirname, '../..')
   const child = spawn(join(root, '.tools/analysis/Scripts/python.exe'), [
-    '-E', '-s', '-X', 'utf8', join(root, 'python/analyse.py'),
+    '-B', '-E', '-s', '-X', 'utf8', join(root, 'python/analyse.py'),
   ], { windowsHide: true })
   // On Windows the virtual environment launcher creates a second Python process.
   const cancel = () => {
@@ -26,9 +26,9 @@ function worker(input: object, signal: AbortSignal, report: Report) {
     }
   }
   signal.addEventListener('abort', cancel, { once: true })
-  return new Promise<Analysis[]>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     let failure = ''
-    let result: Analysis[] | undefined
+    let result: T | undefined
     child.on('error', error => reject(new Error('Run npm.cmd run setup:analysis first. ' + error.message)))
     child.stderr.on('data', data => { failure = (failure + data).slice(-900) })
     child.stdin.on('error', () => {}) // Early worker failures are reported on close.
@@ -222,7 +222,8 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
     const model = request.model || session.models[0]
     const effort = request.effort ?? (session.efforts[model]?.includes('high') ? 'high' : session.efforts[model]?.[0])
     const text = `Edit the retained timeline. Read the project first. Follow the user's brief within enabled options.
-Style: ${options.style}. Pace: ${options.intensity}. Brief: ${options.brief || 'Use editorial judgment.'}
+Style: ${options.style}. Pace: ${options.intensity}.
+The brief takes precedence over the profile: ${options.brief || 'Use editorial judgment.'}
 Use retainedWords [start,end,text] in project frames and the actual scene descriptions. Respect existing
 manual edits and preserve speech. Work across the selection. Skip unnecessary edits. Report missing items.
 Allowed intervals (end exclusive): ${JSON.stringify(intervals)}

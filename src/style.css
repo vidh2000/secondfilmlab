@@ -239,6 +239,9 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; padding: 0; he
 .conversation p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 15px; color: #d0d2d9 }
 .conversation strong, .conversation small { color: var(--accent); font-size: 12px }
 .conversation .user strong { color: var(--muted) }
+.conversation button.bookmark { float: right; height: 20px; color: var(--muted) }
+.preference { padding: 8px; background: #121315; border-radius: 8px }
+.preference textarea { width: 100%; margin: 4px 0; resize: vertical }
 .conversation .chat-error { color: #ffada3 }
 .composer { position: relative }
 .composer textarea { display: block; width: 100%; padding-right: 49px; max-height: 20vh }
@@ -247,7 +250,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; padding: 0; he
 /* Timeline. Track labels and the ruler stay visible while scrolling. */
 .timeline { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: #191a1e }
 .toolbar { height: 44px; padding: 0 14px; gap: 6px; border-bottom: 1px solid var(--line); flex: none }
-.toolbar input { width: 125px }
+.toolbar > label input { width: 125px }
 .scroll { overflow: auto; flex: 1 }
 .lanes { position: relative; min-width: 100% }
 .ruler, .lane { display: grid; grid-template-columns: 178px 1fr; border-bottom: 1px solid #303236 }

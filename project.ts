@@ -114,6 +114,7 @@ export type Clip = {
 }
 
 export type Track = {
+  reviewLocked?: boolean
   id: string
   name: string
   clips: Clip[]
@@ -208,7 +209,52 @@ export type AutoRequest = {
 }
 export type AutoReport = { analyses: Analysis[]; summary: string; edits: string[]; audio?: AudioOptions; brief?: string }
 
+export type Style = {
+  id: string
+  name: string
+  mode: AutoOptions['style']
+  font: string
+  size: number
+  captionY: number
+  overlayWidth: number
+  visuals: string
+  pacing: string
+  audio: string
+  writing: string
+  notes: string
+  references: string[]
+  grade?: Grade
+}
+export const research: Style = {
+  id: 'research', name: 'secondailab', mode: 'Talking head', font: 'Segoe UI', size: 72, captionY: 71,
+  overlayWidth: 90, visuals: 'Prefer source figures and original diagrams in the clear space above the speaker.',
+  pacing: 'Time reveals and subtle punch-ins to the explanation. Leave results visible long enough to read.',
+  audio: 'Keep speech clear. Use supporting music and purposeful accents.',
+  writing: 'Open with the implication, explain the mechanism and evidence, then why it matters.',
+  notes: '', references: [],
+}
+export const ordinary: Style = {
+  ...research, id: 'ordinary', name: 'Everyday', mode: 'General video', size: 60, captionY: 79,
+  overlayWidth: 100, visuals: 'Let the footage carry the story. Keep titles restrained.',
+  pacing: 'Follow action and continuity. Preserve natural pauses.', audio: 'Preserve ambient sound.',
+  writing: 'Use conversational language suited to the subject.',
+}
+export type Reference = { id: string; name: string; duration: number; measurements?: string; sheets?: number }
+export type StyleBook = {
+  styles: Style[]; defaultId: string; references: Reference[]; grades: Record<string, Grade>
+}
+export type ModelChoice = { model?: string; effort?: string }
+export type ReviewRequest = ModelChoice & { from: number; to: number; codex: boolean; brief: string; options?: AutoOptions }
+export type Finding = { frame: number; clipId: string; reason: string }
+export type ReviewPass = {
+  id: string; frames: number[]; sheets: number; audio: string; status: string
+  checks: Finding[]; issues: Finding[]; changes: Finding[]
+}
+export type Review = { passes: ReviewPass[]; from: number; to: number; stale?: boolean }
+
 export type Project = Details & {
+  style?: Style
+  review?: Review
   version: 1
   id: string
   created: string
@@ -231,11 +277,14 @@ export type ChatSession = {
 export type ChatEvent = { delta: string } | { stage: string } | { summary: string }
 export type Passage = { start: number; text: string }
 export type ChatRequest = { text: string; frame: number; clipId?: string; model: string; effort?: string; passage?: Passage }
-export type ChatResult = { text: string; workspace?: Workspace; clipId?: string }
+export type Preference = { text: string; replaces?: string }
+export type ChatResult = { text: string; workspace?: Workspace; clipId?: string; preference?: Preference }
 
 export type Recent = Details & { directory: string }
 export type Settings = { root: string; recent: Recent[]; auto?: AutoOptions }
 export type Workspace = {
+  // Only attached in memory for a Codex request. Never stored in project.json.
+  guide?: { style: string; observations: string; references: Pick<Reference, 'id' | 'name' | 'sheets'>[] }
   directory: string
   project: Project
   missing: string[]

@@ -23,6 +23,12 @@ const fields = {
 }
 
 export const tools = [
+  { type: 'function', name: 'inspect_reference',
+    description: 'Inspect a sheet of timestamped reference frames for style only. Use an ID from the current guide. Page starts at 1.',
+    inputSchema: { type: 'object', properties: { id: string, page: integer }, required: ['id'], additionalProperties: false } },
+  { type: 'function', name: 'suggest_preference',
+    description: 'Show one editable suggestion for reusable feedback from the user. Does not save. If updating a STYLE.md bullet, supply its old text without the dash as replaces.',
+    inputSchema: { type: 'object', properties: { text: string, replaces: string }, required: ['text'], additionalProperties: false } },
   { type: 'function', name: 'list_sounds',
     description: 'List authorised sounds with duration in seconds. Pass id for beat frames and relative levels across the source.',
     inputSchema: { type: 'object', properties: { id: string }, additionalProperties: false } },
@@ -219,6 +225,7 @@ export class EditPlan {
       const { title, format, tracks, assets, script, writing } = this.project
       const clips = this.scope?.clips ?? tracks.flatMap(t => t.clips.filter(c => c.assetId && !c.automatic))
       return { title, format, tracks, script, writing, retainedWords: retainedWords(this.project, clips),
+        style: this.project.style, lastReview: this.project.review?.passes.at(-1)?.issues,
         beatFramesByClip: musicBeats(tracks, assets, format.fps),
         auto: this.project.auto?.analyses.map(({ assetId, scenes }) => ({ assetId, scenes })),
         passage: this.request.passage, missing, frame: this.request.frame,
@@ -276,6 +283,7 @@ export class EditPlan {
       if (this.scope) {
         const c = next.tracks.flatMap(t => t.clips).find(c => c.id === clipId)!
         c.duration = Math.min(c.duration, availableFrames(this.scope.clips, c.start))
+        if (c.scale < 100 && !c.title && next.style) c.scale = Math.min(c.scale, next.style.overlayWidth)
         c.automatic = true
       }
     }

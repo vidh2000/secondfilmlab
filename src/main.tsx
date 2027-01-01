@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { StyleLibrary } from './StyleLibrary'
 import { ArrowLeft, Check, Download, FolderOpen, Redo2, Save, Settings2, Undo2, X } from 'lucide-react'
 import type { ChatRequest, Progress, Settings, Track, Workspace, Writing } from '../project'
 import type { API } from '../electron/preload'
@@ -70,6 +71,7 @@ function App() {
   function edit(tracks: Track[], script?: string, writing?: Writing) {
     if (!project || !workspace || busy) return
     const next = { ...project, tracks, script: script ?? project.script, writing: writing ?? project.writing }
+    if (next.review) next.review = { ...next.review, stale: true }
     setWorkspace({ ...workspace, project: next, canUndo: true, canRedo: false })
     pending.current = pending.current.then(async () => {
       try {
@@ -187,6 +189,7 @@ function App() {
           <div className="row"><h1>Project settings</h1>
             <button className="plain" title="Close" onClick={() => modal.current?.close()}><X /></button>
           </div>
+          <StyleLibrary project={project} load={load} />
           {editing && <ProjectForm initial={project} submit={input => load(() => lab.save(input))} />}
         </dialog>
       </> : settings && <Projects settings={settings}

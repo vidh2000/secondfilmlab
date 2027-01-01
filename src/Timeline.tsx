@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
-import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, Magnet, Plus, Scissors, Trash2, Type, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, Lock, LockOpen, Magnet, Plus, Scissors, Trash2, Type, X } from 'lucide-react'
 import type { Asset, Clip, Track } from '../project'
 import { end, fits, lengthFrames, musicBeats, place, replaceVisual, sourceFrames, track, trim } from '../timeline'
 
@@ -46,6 +46,7 @@ type Props = {
 export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, select, autoEdit,
   insert, edit, preview, split, duplicate, remove }: Props) {
   const [zoom, setZoom] = useState(65)
+  const byId = useMemo(() => new Map(assets.map(a => [a.id, a])), [assets])
   const [snap, setSnap] = useState(true)
   const ruler = useRef<HTMLDivElement>(null)
   const unit = zoom / fps
@@ -142,6 +143,8 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
               <span className="truncate">{row.name}</span>
               {row.clips.length === 0 && row.name.startsWith('Layer ') &&
                 <button title="Remove empty track" onClick={() => edit(tracks.filter(t => t !== row))}><X /></button>}
+              <button title="Protect this track from review corrections" aria-pressed={!!row.reviewLocked}
+                onClick={() => update({ reviewLocked: !row.reviewLocked })}>{row.reviewLocked ? <Lock /> : <LockOpen />}</button>
               <button title="Hide visuals" aria-pressed={!!row.hidden} onClick={() => update({ hidden: !row.hidden })}>
                 {row.hidden ? <EyeOff /> : <Eye />}</button>
               <button title="Mute audio" aria-pressed={!!row.muted} onClick={() => update({ muted: !row.muted })}>M</button>
@@ -154,7 +157,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
                 if (asset) insert(asset, false, row, at(e.clientX))
               }}>
               {row.clips.map(c => {
-                const asset = assets.find(a => a.id === c.assetId)
+                const asset = c.assetId ? byId.get(c.assetId) : undefined
                 const label = asset?.name || c.title?.text || c.shape
                 const waveform = asset?.kind === 'audio'
                 return <button className={'clip ' + (c.captionOf ? 'subtitle' : asset?.kind ?? 'text')} key={c.id}

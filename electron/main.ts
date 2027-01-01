@@ -7,6 +7,11 @@ import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, Progress, Settings, Sound, Track, VisualQuery, Writing } from '../project'
 import { Visuals } from './visuals'
+import type { Grade, ModelChoice, Preference, ReviewRequest, Style } from '../project'
+import { prepareGuide, referenceFiles, rememberPreference, saveObservations, withGuide } from './guide'
+import { analyseStyle, book, linkReferences, publicBook, saveBook, styleRoot } from './styles'
+import { proofPath } from './evidence'
+import { review } from './review'
 import { autoEdit, sample } from './analysis'
 import { cleanVoice, insertSound } from './audioEdit'
 import { importSound, library, renameSound, soundFile } from './sounds'
@@ -57,10 +62,30 @@ function streamFile(file: string, size: number, range: string | null) {
   return new Response(Readable.toWeb(stream) as ReadableStream, { headers, status: range ? 206 : 200 })
 }
 
+async function evidence(kind: string, id: string) {
+  const reference = kind === 'reference'
+  const item = reference ? (await book()).references.find(r => r.id === id)
+    : current().project.review?.passes.find(p => p.id === id)
+  if (!item) throw new Error('Unknown evidence.')
+  const folder = proofPath(reference ? styleRoot : current().directory, id)
+  if (!(await lstat(dirname(folder))).isDirectory() || (await lstat(folder).catch(() => null))?.isSymbolicLink()) {
+    throw new Error('Invalid evidence directory.')
+  }
+  return { folder, sheets: item.sheets ?? 0 }
+}
+
 // The renderer can request an asset by ID only.
 async function serve(request: Request) {
   const { hostname, pathname } = new URL(request.url)
   const session = current()
+  if (hostname === 'reference' || hostname === 'review') {
+    const [, id, index] = pathname.split('/')
+    const { folder, sheets } = await evidence(hostname, id)
+    const file = hostname === 'reference' && index === undefined ? poster(styleRoot, id)
+      : /^\d+$/.test(index) && +index < sheets ? join(folder, index + '.jpg') : undefined
+    if (!file || !(await lstat(file).catch(() => null))?.isFile()) return new Response(null, { status: 404 })
+    return net.fetch(pathToFileURL(file).href)
+  }
   if (hostname === 'sound') {
     const id = pathname.slice(1)
     if (!(await library()).some(s => s.id === id)) return new Response(null, { status: 404 })
@@ -173,7 +198,70 @@ async function setup(window: BrowserWindow) {
     })
     return filePaths.length ? update({ ...settings, root: filePaths[0] }) : settings
   })
-  handle('create', async (details: Details) => remember(await Session.create(settings.root, details)))
+  handle('create', async (details: Details) => {
+    const data = await book()
+    return remember(await Session.create(settings.root, details, data.styles.find(s => s.id === data.defaultId)))
+  })
+  handle('styles', async () => publicBook(await book()))
+  handle('style-save', async (style: Style, mode: 'project' | 'save' | 'default', observations?: string) => {
+    const session = current()
+    if (mode !== 'project') {
+      const data = await book()
+      data.styles = [...data.styles.filter(s => s.id !== style.id), style]
+      if (mode === 'default') data.defaultId = style.id
+      await saveBook(data)
+      if (mode === 'default' && observations?.trim()) await saveObservations(settings.root, observations)
+    }
+    await session.edit(session.project.tracks, { style })
+    return session.state()
+  })
+  handle('remember', async (preference: Preference) => rememberPreference(settings.root, preference))
+  handle('grade-save', async (name: string, grade: Grade) => {
+    const data = await book()
+    data.grades = { ...data.grades, [name]: grade }
+    await saveBook(data)
+    return data.grades
+  })
+  handle('reference-remove', async (id: string) => {
+    const data = await book()
+    data.references = data.references.filter(r => r.id !== id)
+    for (const s of data.styles) s.references = s.references.filter(r => r !== id)
+    return saveBook(data)
+  })
+  const styleProgress = (data: Progress) => window.webContents.send('style-progress', data)
+  handle('inspiration', async () => {
+    const error = await shell.openPath(await prepareGuide(settings.root))
+    if (error) throw new Error(error)
+  })
+  handle('reference-import', async (folder: boolean) => {
+    const extensions = ['txt', 'md', 'mp4', 'm4v', 'mov', 'avi', 'mkv', 'webm']
+    let files: string[]
+    if (folder) {
+      files = await referenceFiles(settings.root, extensions)
+      if (!files.length) throw new Error('The guides load automatically. Add videos or other notes to Inspiration to import them.')
+    } else {
+      files = (await dialog.showOpenDialog(window, {
+        title: 'Choose reference videos or style notes', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Videos and notes', extensions }],
+      })).filePaths
+      if (!files.length) return
+    }
+    job = new AbortController()
+    try { return await linkReferences(files, job.signal, styleProgress) }
+    finally { job = undefined }
+  })
+  handle('style-analyse', async (profile: Style, choice: ModelChoice & { codex: boolean }) => {
+    job = new AbortController()
+    const directory = join(app.getPath('userData'), 'codex', current().project.id)
+    try { return await analyseStyle(current().state(), directory, profile, choice, job.signal, styleProgress) }
+    finally { job = undefined }
+  })
+  handle('show-evidence', async (kind: string, id: string) => {
+    const { folder } = await evidence(kind, id)
+    if (!(await lstat(folder)).isDirectory()) throw new Error('Evidence folder missing.')
+    const error = await shell.openPath(folder)
+    if (error) throw new Error(error)
+  })
   handle('open', async (index?: number) => {
     if (index !== undefined) return remember(await Session.open(settings.recent[index].directory))
     const { filePaths } = await dialog.showOpenDialog(window, {
@@ -280,8 +368,8 @@ async function setup(window: BrowserWindow) {
     const before = session.state()
     chatting = true
     try {
-      const { text, draft } = await client.ask(before, request)
-      if (draft.project === before.project) return { text }
+      const { text, draft, preference } = await client.ask(await withGuide(settings.root, before), request)
+      if (draft.project === before.project) return { text, preference }
       if (busy || codex !== client || session !== active || session.project !== before.project) {
         throw new Error('Project changed during the turn. No Codex edits saved. Ask again on the current timeline.')
       }
@@ -289,7 +377,7 @@ async function setup(window: BrowserWindow) {
       try {
         const { tracks, script, writing, assets } = draft.project
         await session.edit(tracks, { script, writing, assets })
-        return { text, workspace: session.state(), clipId: draft.clipId }
+        return { text, preference, workspace: session.state(), clipId: draft.clipId }
       } finally {
         busy = false
       }
@@ -299,6 +387,22 @@ async function setup(window: BrowserWindow) {
   })
   ipcMain.on('chat-cancel', () => codex?.cancel())
   ipcMain.on('disconnect', disconnect)
+  handle('review', async (request: ReviewRequest) => {
+    if (chatting) throw new Error('Finish the current Codex turn first.')
+    const session = current()
+    const directory = join(app.getPath('userData'), 'codex', session.project.id)
+    job = new AbortController()
+    try {
+      const ws = request.codex ? await withGuide(settings.root, session.state()) : session.state()
+      const next = await review(ws, request, directory, job.signal,
+        p => window.webContents.send('progress', p))
+      job.signal.throwIfAborted()
+      await session.edit(next.tracks, { review: next.review })
+      return session.state()
+    } catch (error) {
+      if (!job.signal.aborted) throw error
+    } finally { job = undefined }
+  })
   handle('auto-edit', async (request: AutoRequest) => {
     if (chatting) throw new Error('Finish the current Codex turn first.')
     const session = current()
@@ -308,9 +412,18 @@ async function setup(window: BrowserWindow) {
     try {
       report({ stage: 'Preparing footage', index: 0, total: 0, name: '' })
       await update({ ...settings, auto: { ...request.options, brief: '', musicId: '', duck: 0 } })
-      const { tracks, auto, assets } = await autoEdit(session.state(), request, directory, job.signal, report)
+      const ws = request.options.codex ? await withGuide(settings.root, session.state()) : session.state()
+      let cut = await autoEdit(ws, request, directory, job.signal, report)
+      const length = lengthFrames(cut.tracks)
+      if (!request.analyseOnly && length) {
+        const clip = ws.project.tracks.flatMap(t => t.clips).find(c => c.id === request.clipId)
+        const from = request.scope === 'clip' && clip ? clip.start : request.scope === 'range' ? request.from : 0
+        const to = request.scope === 'clip' && clip ? clip.start + clip.duration : request.scope === 'range' ? request.to : length
+        cut = await review({ ...ws, project: cut }, { ...request, from, to: Math.min(to, length),
+          codex: request.options.codex, brief: request.options.brief }, directory, job.signal, report)
+      }
       job.signal.throwIfAborted()
-      await session.edit(tracks, { auto, assets })
+      await session.edit(cut.tracks, { auto: cut.auto, assets: cut.assets, ...(request.analyseOnly ? {} : { review: cut.review }) })
       return session.state()
     } catch (error) {
       if (!job.signal.aborted) throw error

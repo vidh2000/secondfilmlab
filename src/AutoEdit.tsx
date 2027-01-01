@@ -3,6 +3,7 @@ import { ScanLine, WandSparkles, X } from 'lucide-react'
 import type { AutoOptions, AutoRequest, Clip, Project, Sound, Workspace } from '../project'
 import { end, lengthFrames } from '../timeline'
 import { timecode } from './Timeline'
+import { StyleLibrary } from './StyleLibrary'
 import './auto.css'
 
 const initial: AutoOptions = {
@@ -20,10 +21,11 @@ type Props = {
   model: string
   effort?: string
   run: (request: AutoRequest) => void
+  load: (action: () => Promise<Workspace | undefined>) => void
   pause: () => void
 }
 
-export function AutoEdit({ project, selected, defaults, model, effort, run, pause }: Props) {
+export function AutoEdit({ project, selected, defaults, model, effort, run, load, pause }: Props) {
   const modal = useRef<HTMLDialogElement>(null)
   // Older app settings also contained the last project's creative direction.
   const [options, set] = useState({ ...initial, ...defaults, brief: project.auto?.brief ?? '',
@@ -51,7 +53,7 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
 
   function start(analyseOnly: boolean) {
     modal.current?.close()
-    run({ options, model, effort, analyseOnly, refresh, scope, clipId: selected?.id,
+    run({ options: { ...options, style: project.style?.mode ?? options.style }, model, effort, analyseOnly, refresh, scope, clipId: selected?.id,
       from: Math.round(from * fps), to: Math.round(to * fps) })
   }
 
@@ -69,10 +71,8 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
       <div className="row"><h1><WandSparkles />Auto Edit</h1>
         <button className="plain" title="Close" onClick={() => modal.current?.close()}><X /></button>
       </div>
+      <StyleLibrary project={project} load={load} model={model} effort={effort} />
       <div className="row">
-        <label>Style<select value={options.style} onChange={e => update({ style: e.target.value as AutoOptions['style'] })}>
-          <option>Talking head</option><option>General video</option>
-        </select></label>
         <label>Intensity<select value={options.intensity} onChange={e => update({ intensity: e.target.value as AutoOptions['intensity'] })}>
           <option>Restrained</option><option>Balanced</option><option>Fast</option>
         </select></label>
@@ -88,49 +88,52 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
       </div>}
       <p>{scope === 'project' ? 'Edit the main sequence. An empty timeline starts with your imported footage.'
         : 'Keep everything after the selection in place. Shortening the selection can leave a gap.'} Originals stay intact.</p>
-      <div className="checks">
-        {toggle('transcribe', 'Detect & transcribe speech')}
-        {toggle('scenes', 'Cut silent scenes')}
-        {toggle('pauses', 'Shorten pauses', true)}
-        {toggle('retakes', 'Remove clear retakes', true)}
-        {toggle('captions', 'Captions (2–3 words)', true)}
-        {options.codex && toggle('punch', 'Camera punch-ins')}
-        {toggle('colour', 'Correct colour & lighting')}
-        {toggle('codex', 'Codex creative editing')}
-        {toggle('music', 'Background music')}
-        {options.codex && toggle('effects', 'Sound effects')}
-        {toggle('cleanup', 'Voice cleanup')}
-      </div>
+      <p>Auto Edit reviews the rendered draft. With Codex enabled, it sends frame samples and project context for corrections.</p>
+      {toggle('codex', 'Codex creative editing')}
+      {options.codex && <input placeholder="Describe the edit you want…" value={options.brief} onChange={e => update({ brief: e.target.value })} />}
       <details>
-        <summary>Audio selection & mix</summary>
-        {options.music && <select aria-label="Soundtrack" value={options.musicId} onChange={e => update({ musicId: e.target.value })}>
-          <option value="">{options.codex ? 'Let Codex choose music' : 'Select music for local editing'}</option>
-          {options.musicId && !songs.some(s => s.id === options.musicId) && <option value={options.musicId}>Unavailable track</option>}
-          {songs.map(s => <option key={s.id} value={s.id}>{s.name} · {s.energy}</option>)}
-        </select>}
-        {options.music && !songs.length && <p>Import authorised music in Audio. Auto Edit can continue without it.</p>}
-        <div className="mix">
-          {options.music && level('musicLevel', 'Music volume')}
-          {options.music && level('duck', 'Lower under speech')}
-          {options.codex && options.effects && level('effectsLevel', 'Effects volume')}
-          {options.cleanup && level('strength', 'Voice cleanup')}
-          {options.cleanup && toggle('room', 'Reduce quiet room tails')}
-        </div>
-      </details>
-      {options.codex && <>
+        <summary>Editing options</summary>
         <div className="checks">
-          {toggle('photos', 'Photos & images')}
-          {toggle('screenshots', 'Screenshots & figures')}
-          {toggle('footage', 'Silent video overlays')}
-          {toggle('graphics', 'Diagrams & charts')}
-          {toggle('headings', 'Headlines & text')}
-          {toggle('transitions', 'Entrance animations')}
+          {toggle('transcribe', 'Detect & transcribe speech')}
+          {toggle('scenes', 'Cut silent scenes')}
+          {toggle('pauses', 'Shorten pauses', true)}
+          {toggle('retakes', 'Remove clear retakes', true)}
+          {toggle('captions', 'Captions (2–3 words)', true)}
+          {options.codex && toggle('punch', 'Camera punch-ins')}
+          {toggle('colour', 'Correct colour & lighting')}
+          {toggle('music', 'Background music')}
+          {options.codex && toggle('effects', 'Sound effects')}
+          {toggle('cleanup', 'Voice cleanup')}
         </div>
-        <p>Share up to 24 frames, transcript, source material and timeline with {model || 'your default Codex model'}.
-          Codex can search for visuals and read sound metadata. Authorise attached figures in Research.</p>
-      </>}
-      {options.codex ? <input placeholder="Creative brief, e.g. start Orbital Pulse when Mars appears" value={options.brief} onChange={e => update({ brief: e.target.value })} />
-        : <p>Local editing uses your selected music. Enable Codex for prompt-directed edits, punch-ins and effects.</p>}
+        <details>
+          <summary>Audio selection & mix</summary>
+          {options.music && <select aria-label="Soundtrack" value={options.musicId} onChange={e => update({ musicId: e.target.value })}>
+            <option value="">{options.codex ? 'Let Codex choose music' : 'Select music for local editing'}</option>
+            {options.musicId && !songs.some(s => s.id === options.musicId) && <option value={options.musicId}>Unavailable track</option>}
+            {songs.map(s => <option key={s.id} value={s.id}>{s.name} · {s.energy}</option>)}
+          </select>}
+          {options.music && !songs.length && <p>Import authorised music in Audio. Auto Edit can continue without it.</p>}
+          <div className="mix">
+            {options.music && level('musicLevel', 'Music volume')}
+            {options.music && level('duck', 'Lower under speech')}
+            {options.codex && options.effects && level('effectsLevel', 'Effects volume')}
+            {options.cleanup && level('strength', 'Voice cleanup')}
+            {options.cleanup && toggle('room', 'Reduce quiet room tails')}
+          </div>
+        </details>
+        {options.codex && <>
+          <div className="checks">
+            {toggle('photos', 'Photos & images')}
+            {toggle('screenshots', 'Screenshots & figures')}
+            {toggle('footage', 'Silent video overlays')}
+            {toggle('graphics', 'Diagrams & charts')}
+            {toggle('headings', 'Headlines & text')}
+            {toggle('transitions', 'Entrance animations')}
+          </div>
+          <p>Share source frames, transcript, source material and timeline with {model || 'your default Codex model'}.
+            Codex can search for visuals and read sound metadata. Authorise attached figures in Research.</p>
+        </>}
+      </details>
       <details>
         <summary>Transcription & analysis settings</summary>
         <div className="row">
