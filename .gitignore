@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.tools/
+*.log
+.env*
+*.tsbuildinfo
+secondfilmlab-projects/
+**/project.json
+**/media/
+**/cache/
+**/exports/
+**/references/
+**/models/

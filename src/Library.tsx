@@ -1,0 +1,109 @@
+import { useState } from 'react'
+import { AudioLines, Film, FolderOpen, Image, Import, MonitorPlay, Search, Upload, FileWarning } from 'lucide-react'
+import type { Asset, Workspace } from '../project'
+
+const types = { video: Film, audio: AudioLines, image: Image }
+
+function duration(seconds?: number) {
+  if (!seconds) return ''
+  const time = Math.ceil(seconds)
+  return Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0')
+}
+
+type Preview = (id: string, ready: () => void) => void
+
+function Media({ asset, missing, preview }: { asset: Asset; missing: boolean; preview: Preview }) {
+  const [failed, setFailed] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const src = 'lab://media/' + asset.id + '?v=' + revision
+  const onError = () => setFailed(true)
+  function rebuild() {
+    preview(asset.id, () => {
+      setRevision(Date.now())
+      setFailed(false)
+    })
+  }
+  const info = [
+    asset.width && asset.width + ' × ' + asset.height,
+    asset.fps && +asset.fps.toFixed(3) + ' fps',
+    asset.videoCodec?.toUpperCase(),
+    asset.audioCodec?.toUpperCase(),
+    asset.sampleRate && asset.sampleRate / 1000 + ' kHz',
+    asset.duration && asset.duration.toFixed(2) + ' s',
+    asset.bytes >= 1048576 ? (asset.bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(asset.bytes / 1024) + ' KB',
+  ].filter(Boolean)
+  return <>
+    <div className="screen">
+      {missing || failed ? <div className="empty">
+        <FileWarning />
+        <h2>{missing ? 'Missing media' : 'Preview unavailable'}</h2>
+        <p>{missing ? 'Restore ' + asset.path + ' and reopen the project.' : 'This file could not be decoded.'}</p>
+        {!missing && asset.kind !== 'image' && <button onClick={rebuild}>Build compatible preview</button>}
+      </div> : asset.kind === 'image' ? <img src={src} alt={asset.name} onError={onError} />
+        : asset.kind === 'video' ? <video src={src} controls onError={onError} />
+        : <div className="sound">
+          <img src={'lab://poster/' + asset.id} alt="" />
+          <audio src={src} controls onError={onError} />
+        </div>}
+    </div>
+    <div className="metadata">
+      <strong title={asset.name} className="truncate">{asset.name}</strong>
+      <small>{info.join('   ·   ')}</small>
+    </div>
+  </>
+}
+
+export function Library({ workspace, selected, select, importMedia, preview }: {
+  workspace: Workspace; selected?: string; select: (id: string) => void; importMedia: () => void
+  preview: Preview
+}) {
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const { project: { assets }, missing } = workspace
+  const matches = assets.filter(asset => (filter === 'all' || asset.kind === filter)
+    && asset.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const current = assets.find(a => a.id === selected) ?? assets[0]
+  return <main className="workspace">
+    <section className="library">
+      <div className="row">
+        <h2>Media library<span className="count">{assets.length}</span></h2>
+        <button className="primary" onClick={importMedia} title="Ctrl+I"><Import />Import media</button>
+      </div>
+      {assets.length > 0 ? <>
+        <div className="tools">
+          <label><Search /><input type="search" placeholder="Search media" aria-label="Search media"
+            value={query} onChange={e => setQuery(e.target.value)} /></label>
+          <select aria-label="Media type" value={filter} onChange={e => setFilter(e.target.value)}>
+            <option value="all">All types</option><option value="video">Video</option>
+            <option value="image">Images</option><option value="audio">Audio</option>
+          </select>
+        </div>
+        {matches.length ? <div className="grid">
+          {matches.map(asset => {
+            const absent = missing.includes(asset.id)
+            const Icon = absent ? FileWarning : types[asset.kind]
+            return <button key={asset.id} aria-pressed={current.id === asset.id} title={asset.name}
+              onClick={() => select(asset.id)}>
+              <span className="thumb">
+                {absent ? 'Missing file' : <img loading="lazy" alt=""
+                  src={(asset.kind === 'image' ? 'lab://media/' : 'lab://poster/') + asset.id} />}
+                {!!asset.duration && <time>{duration(asset.duration)}</time>}
+              </span>
+              <span className="caption"><Icon /><span className="truncate">{asset.name}</span></span>
+            </button>
+          })}
+        </div> : <p className="empty">No matching media</p>}
+      </> : <button className="drop empty" onClick={importMedia}>
+        <Upload /><strong>Drop media here</strong><span>or browse for video, images and audio</span>
+      </button>}
+    </section>
+    <section className="monitor">
+      <div className="row">
+        <h2>Source preview</h2>
+        <button onClick={() => window.lab.reveal()} title={workspace.directory}><FolderOpen />Project folder</button>
+      </div>
+      {current ? <Media key={current.id} asset={current} missing={missing.includes(current.id)} preview={preview} />
+        : <div className="empty screen"><MonitorPlay /><p>Import media to preview it here.</p></div>}
+    </section>
+  </main>
+}
