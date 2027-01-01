@@ -1,0 +1,69 @@
+/* Project entry and shared navigation */
+.entry { margin-top: 18px }
+.entry select { flex: 1 }
+.new form { margin-top: 15px; gap: 16px }
+@media (max-height: 735px) {
+  .new { padding: 16px 22px }
+  .new form { gap: 10px }
+  .formats button { height: 59px }
+}
+@media (max-width: 1120px) {
+  nav { padding: 0 8px; gap: 3px }
+  nav button { padding: 0 7px; gap: 5px; font-size: 12px }
+}
+
+/* Keep one chat session and player mounted across workspaces. */
+.writing, .recording { grid-template-rows: minmax(0, 1fr) }
+.writing .workspace { grid-template-columns: clamp(255px, 24vw, 400px) minmax(0, 1fr) clamp(282px, 27vw, 480px) }
+.writing .library, .writing .monitor, .writing .timeline, .recording .workspace, .recording .timeline { display: none }
+.writing .sidebar > h2 { padding: 18px 14px 0 }
+.writing .switch button { flex: 1; padding: 0 4px }
+.brief, .draft, .prompt, .capture { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; overflow: auto }
+.brief, .capture { background: var(--panel) }
+.brief { border-right: 1px solid var(--line) }
+.brief > *, .capture > * { flex-shrink: 0 }
+.brief h2:not(:first-child), .capture h2:not(:first-child) { margin-top: 8px }
+.brief .row > *, .draft input { flex: 1 }
+.brief .row button { flex: none }
+.brief input, .draft input:not([type=range]) { height: 34px; font-size: 13px }
+.brief textarea { min-height: 84px; line-height: 1.45; font-size: 13px }
+.brief summary { cursor: pointer; color: var(--accent); font-size: 13px }
+.brief pre, .brief p, .capture p, .capture small { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+.brief pre { max-height: 240px; overflow: auto; font: 13px/1.55 "Segoe UI", sans-serif; color: #d2d5db }
+.brief p { color: var(--muted); margin-top: 8px }
+.brief .idea { flex-direction: column; align-items: start; text-align: left; height: auto; padding: 12px; white-space: normal; line-height: 1.45 }
+.draft { padding: clamp(12px, 1.6vw, 30px); background: #16171a }
+.draft > .switch { background: #101114 }
+.draft > textarea { flex: 1; padding: 16px; resize: none; font-size: 17px; line-height: 1.65; background: transparent; border-color: var(--line) }
+.draft label { white-space: nowrap; font-size: 12px }
+.draft input[type=range] { width: 74px }
+.draft .row { flex-wrap: wrap }
+.draft .row > input { min-width: 130px }
+@media (max-width: 1090px) {
+  .writing .workspace { grid-template-columns: 240px 1fr 265px }
+  .writing .switch button { font-size: 11px }
+  .draft, .brief { padding: 10px }
+}
+
+/* Recording and the detachable teleprompter */
+.studio { display: grid; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(285px, 26vw, 410px) }
+.capture { border-left: 1px solid var(--line) }
+.capture select { width: 100%; margin-top: 6px }
+.capture p, .capture .stop { color: #ffada3 }
+.viewfinder { display: grid; place-items: center; background: #090a0b; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; color: var(--muted) }
+.viewfinder video { width: 100%; max-height: 32vh; object-fit: contain }
+.prompt .row select { margin-left: auto }
+.prompt-settings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px }
+.prompt-settings label { font-size: 12px; white-space: nowrap }
+.prompt-settings input { display: block; margin: 8px 0 0 }
+.reader { display: flex; flex-direction: column; min-height: 240px; flex: 1; background: #090a0b; border-radius: 10px }
+body > .reader { height: 100vh; border-radius: 0 }
+.glass { position: relative; flex: 1; overflow: hidden; mask-image: linear-gradient(transparent, black 13%, black 77%, transparent) }
+.glass > div { position: absolute; top: 40%; left: 50%; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 600 }
+.glass::before { content: ''; position: absolute; left: 10px; top: 40%; border: 8px solid transparent; border-left-color: var(--accent) }
+.glass strong { position: absolute; inset: 0; display: grid; place-items: center; font-size: 100px; background: #090a0bee; color: var(--accent) }
+.playback { padding: 10px; background: var(--panel) }
+.playback button { height: 32px; width: 35px; padding: 0 }
+.playback input { flex: 1 }
+.playback small { width: 36px; text-align: right }
+.playback button[aria-pressed=true] { color: var(--accent) }

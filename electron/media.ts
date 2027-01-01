@@ -37,13 +37,16 @@ type Stream = {
   width: number
   height: number
   avg_frame_rate: string
+  nb_read_packets?: string
   sample_rate: string
   side_data_list?: { rotation?: number }[]
   tags?: { rotate?: string }
 }
 
 async function inspect(file: string, signal: AbortSignal) {
-  const json = await run('ffprobe', ['-show_streams', '-show_format', '-of', 'json', file], signal)
+  // Chromium's variable-rate WebM may report the 1000 Hz time base as its frame rate.
+  const count = extname(file) === '.webm' ? ['-count_packets'] : []
+  const json = await run('ffprobe', [...count, '-show_streams', '-show_format', '-of', 'json', file], signal)
   const { streams, format }: { streams: Stream[]; format: { duration: string } } = JSON.parse(json)
   const video = streams.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic)
   const audio = streams.find(s => s.codec_type === 'audio')
@@ -55,11 +58,13 @@ async function inspect(file: string, signal: AbortSignal) {
   const rotation = video?.side_data_list?.find(d => d.rotation != null)?.rotation ?? Number(video?.tags?.rotate ?? 0)
   const rotated = Math.abs(rotation) % 180 === 90
   const [n, d] = video?.avg_frame_rate.split('/').map(Number) ?? []
+  const packets = Number(video?.nb_read_packets)
+  const fps = duration && packets ? packets / duration : d ? n / d : undefined
   return {
     kind, duration, rotation,
     width: rotated ? video?.height : video?.width,
     height: rotated ? video?.width : video?.height,
-    fps: !image && d ? n / d : undefined,
+    fps: image ? undefined : fps,
     videoCodec: video?.codec_name,
     audioCodec: audio?.codec_name,
     sampleRate: audio ? Number(audio.sample_rate) : undefined,
@@ -72,6 +77,26 @@ export function poster(directory: string, id: string) {
 
 export function previewPath(directory: string, asset: Asset) {
   return join(directory, 'cache', asset.id + (asset.kind === 'audio' ? '.m4a' : '.mp4'))
+}
+
+// MediaRecorder streams WebM without a final duration or seek index.
+// Remux locally without re-encoding. Keep the captured file if finishing fails.
+export async function finishTake(directory: string, id: string): Promise<Asset> {
+  const path = 'media/' + id + '.webm'
+  const file = join(directory, path)
+  const temp = file + '.' + randomUUID() + '.webm'
+  const signal = new AbortController().signal
+  if ((await stat(file)).size < 2) throw new Error('The camera supplied no frames. Wait for the live preview and try again.')
+  try {
+    await run('ffmpeg', ['-nostdin', '-i', file, '-c', 'copy', temp], signal)
+    const metadata = await inspect(temp, signal)
+    await run('ffmpeg', ['-nostdin', '-i', temp, '-frames:v', '1', '-vf',
+      'scale=400:260:force_original_aspect_ratio=decrease', poster(directory, id)], signal)
+    await rename(temp, file)
+    return { id, path, name: 'Take ' + new Date().toLocaleString(), bytes: (await stat(file)).size, ...metadata }
+  } finally {
+    await rm(temp, { force: true })
+  }
 }
 
 // Generate only on decoder failure. The original stays the canonical source.

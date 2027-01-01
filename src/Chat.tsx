@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ArrowUp, Power, RefreshCw, Square } from 'lucide-react'
-import type { ChatMessage, ChatResult, ChatSession } from '../project'
+import type { ChatMessage, ChatResult, ChatSession, Passage } from '../project'
 
 const lab = window.lab
 
@@ -18,9 +18,12 @@ function Activity({ stage }: { stage: string }) {
   return <small role="status">{stage}… {seconds}s</small>
 }
 
-export function Chat({ visible, send }: {
+export type Generate = (text: string, passage?: Passage) => void
+
+export function Chat({ visible, send, ref }: {
+  ref: Ref<Generate>
   visible: boolean
-  send: (text: string, model: string, effort?: string) => Promise<ChatResult>
+  send: (text: string, model: string, effort?: string, passage?: Passage) => Promise<ChatResult>
 }) {
   const [session, setSession] = useState<ChatSession>()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -62,6 +65,7 @@ export function Chat({ visible, send }: {
       setSession(next)
       if (!next.models.includes(choice)) choose('')
       setMessages(next.messages)
+      return next
     } catch (error) {
       setSession(undefined)
       setError(reason(error))
@@ -70,21 +74,31 @@ export function Chat({ visible, send }: {
     }
   }
 
-  async function submit() {
-    const text = input.trim()
-    if (!session || stage || !text) return
-    setInput('')
+  useImperativeHandle(ref, () => submit)
+
+  async function submit(prompt?: string, passage?: Passage) {
+    const text = prompt ?? input.trim()
+    if (stage || !text) return
+    const active = session ?? await connect()
+    if (!active) return
+    if (prompt && active.legacy) {
+      setError('Choose New chat to enable the writing tools, then try again.')
+      return
+    }
+    const selected = active.models.includes(model) ? model : active.models[0]
+    const options = active.efforts[selected]
+    if (!prompt) setInput('')
     setError('')
     setChanged(false)
     setStage('Waiting for Codex')
     setMessages(old => [...old, { role: 'user', text }])
     try {
-      const result = await send(text, model, effort)
+      const result = await send(text, selected, effort ?? (options.includes('high') ? 'high' : options[0]), passage)
       if (result.text) setMessages(old => [...old, { role: 'codex', text: result.text }])
       setChanged(!!result.workspace)
     } catch (error) {
       setError(reason(error))
-      setInput(text)
+      if (!prompt) setInput(text)
     } finally {
       setStream('')
       setSummary('')
@@ -115,12 +129,13 @@ export function Chat({ visible, send }: {
     <div className="conversation" ref={log} aria-label="Project conversation">
       {!session && <>
         <h2>Codex</h2>
-        <p>Use your ChatGPT login to edit this project. Codex can read the script, timeline and media metadata when you send a message.</p>
+        <p>Use your ChatGPT login to write and edit. Messages and generation actions let Codex read your sources, notes, script, timeline and media metadata.</p>
         <p>Manual editing works offline.</p>
         {!stage && <button className="primary" onClick={() => connect()}>Connect Codex</button>}
       </>}
       {session && messages.map(({ role, text }, index) =>
         <div key={index} className={role}><strong>{role === 'user' ? 'You' : 'Codex'}</strong><p>{text}</p></div>)}
+      {session?.legacy && !error && <p>Choose New chat to enable source reading, ideas and storyboards.</p>}
       {stream && <div><strong>Codex</strong><p>{stream}</p></div>}
       {changed && <small>Project updated · Ctrl+Z to undo</small>}
       {stage && <Activity stage={stage} />}
@@ -141,7 +156,7 @@ export function Chat({ visible, send }: {
               void submit()
             }
           }} />
-        {!stage && <button className="primary" title="Send" disabled={!input.trim()} onClick={submit}><ArrowUp /></button>}
+        {!stage && <button className="primary" title="Send" disabled={!input.trim()} onClick={() => submit()}><ArrowUp /></button>}
       </div>
     </>}
     {stage && <button onClick={lab.cancelChat}><Square />Cancel</button>}

@@ -53,13 +53,25 @@ export function ProjectForm({ initial, root, chooseRoot, submit }: FormProps) {
   </form>
 }
 
+export type Page = 'Research' | 'Topic' | 'Script' | 'Record' | 'Edit'
+
 export function Projects({ settings, chooseRoot, create, open }: {
-  settings: Settings; chooseRoot: () => void; create: (details: Details) => void; open: (index?: number) => void
+  settings: Settings; chooseRoot: () => void; create: (details: Details, page: Page) => void; open: (index?: number) => void
 }) {
+  const [page, setPage] = useState<Page>('Edit')
   return <main className="home">
     <section className="new">
       <h1><FolderPlus />New project</h1>
-      <ProjectForm root={settings.root} chooseRoot={chooseRoot} submit={create} />
+      <label className="row entry">Start with
+        <select value={page} onChange={e => setPage(e.target.value as Page)}>
+          <option value="Edit">Edit / import footage</option>
+          <option value="Research">Research video</option>
+          <option value="Topic">Topic / generate ideas</option>
+          <option value="Script">My own script</option>
+          <option value="Record">Record</option>
+        </select>
+      </label>
+      <ProjectForm root={settings.root} chooseRoot={chooseRoot} submit={input => create(input, page)} />
     </section>
     <section className="recent">
       <div className="row">

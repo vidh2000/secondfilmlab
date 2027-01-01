@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import type { Asset, Details, Project, Settings, Track, Workspace } from '../project'
+import type { Asset, Details, Project, Settings, Track, Workspace, Writing } from '../project'
 import { emptyTimeline, end, original, retime, sourceFrames } from '../timeline'
 import { extensions } from './media'
 
@@ -37,7 +37,19 @@ function details({ title, format }: Details): Details {
 }
 
 // Never resolve an arbitrary path supplied by a project file.
+export function validateWriting(w: Writing) {
+  if (!w || typeof w !== 'object' || Array.isArray(w)
+    || [w.brief, w.audience, w.notes, w.angle, w.outline, w.storyboard, w.approved].some(v => v !== undefined && typeof v !== 'string')
+    || (w.ideas !== undefined && (!Array.isArray(w.ideas) || w.ideas.some(i => typeof i?.hook !== 'string' || typeof i.angle !== 'string')))
+    || (w.sources !== undefined && (!Array.isArray(w.sources) || w.sources.some(s =>
+      !uuid.test(s?.id) || typeof s.title !== 'string' || !Number.isInteger(s.characters)
+      || (s.notes !== undefined && typeof s.notes !== 'string') || (s.url !== undefined && typeof s.url !== 'string'))))) {
+    throw new Error('Invalid writing or source data.')
+  }
+}
+
 function validate(project: Project) {
+  if (project.writing !== undefined) validateWriting(project.writing)
   if (project.version !== 1 || !uuid.test(project.id) || !Array.isArray(project.assets)
     || (project.script !== undefined && typeof project.script !== 'string')) {
     throw new Error('Unsupported project file.')
@@ -149,8 +161,9 @@ export class Session {
     return this.commit(input && details(input))
   }
 
-  edit(tracks: Track[], changes?: Details | { script: string }) {
-    if (changes && 'script' in changes && typeof changes.script !== 'string') throw new Error('Invalid script.')
+  edit(tracks: Track[], changes?: Details | { script?: string; writing?: Writing }) {
+    if (changes && 'script' in changes && changes.script !== undefined && typeof changes.script !== 'string') throw new Error('Invalid script.')
+    if (changes && 'writing' in changes && changes.writing !== undefined) validateWriting(changes.writing)
     validateTimeline({ ...this.project, ...changes, tracks })
     return this.commit({ ...changes, tracks })
   }
@@ -164,7 +177,7 @@ export class Session {
     const to = direction === 'undo' ? this.redo : this.undo
     const next = from.at(-1)
     if (next) {
-      await this.commit({ ...next, script: next.script }, to)
+      await this.commit({ ...next, script: next.script, writing: next.writing }, to)
       from.pop()
     }
   }

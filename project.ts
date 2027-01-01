@@ -68,6 +68,27 @@ export type Track = {
   solo?: boolean
 }
 
+export type Source = {
+  id: string
+  title: string
+  url?: string
+  pages?: number
+  characters: number
+  notes?: string
+}
+
+export type Writing = {
+  brief?: string
+  audience?: string
+  sources?: Source[]
+  notes?: string
+  ideas?: { hook: string; angle: string }[]
+  angle?: string
+  outline?: string
+  storyboard?: string
+  approved?: string
+}
+
 export type Project = Details & {
   version: 1
   id: string
@@ -76,12 +97,20 @@ export type Project = Details & {
   assets: Asset[]
   tracks: Track[]
   script?: string
+  writing?: Writing
 }
 
 export type ChatMessage = { role: 'user' | 'codex'; text: string }
-export type ChatSession = { models: string[]; efforts: Record<string, string[]>; plan: string; messages: ChatMessage[] }
+export type ChatSession = {
+  models: string[]
+  efforts: Record<string, string[]>
+  plan: string
+  messages: ChatMessage[]
+  legacy: boolean
+}
 export type ChatEvent = { delta: string } | { stage: string } | { summary: string }
-export type ChatRequest = { text: string; frame: number; clipId?: string; model: string; effort?: string }
+export type Passage = { start: number; text: string }
+export type ChatRequest = { text: string; frame: number; clipId?: string; model: string; effort?: string; passage?: Passage }
 export type ChatResult = { text: string; workspace?: Workspace; clipId?: string }
 
 export type Recent = Details & { directory: string }

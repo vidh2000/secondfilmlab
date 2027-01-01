@@ -215,7 +215,7 @@ aside button { flex: none }
 .inspector > * { flex-shrink: 0 }
 .inspector h2 { padding-top: 9px; border-top: 1px solid var(--line) }
 .inspector .switch button, .field { flex: 1 }
-.sidebar textarea {
+.sidebar textarea, .writing textarea {
   resize: vertical; padding: 9px; font: inherit; background: #131416; border: 1px solid var(--line);
   border-radius: 6px; color: white; min-height: 70px; user-select: text;
 }

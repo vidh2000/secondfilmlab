@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace } from '../project'
+import type { ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace, Writing } from '../project'
 
 function listen<T>(channel: string, callback: (data: T) => void) {
   const listener = (_: Electron.IpcRendererEvent, data: T) => callback(data)
@@ -13,7 +13,13 @@ const api = {
   create: (details: Details): Promise<Workspace> => ipcRenderer.invoke('create', details),
   open: (index?: number): Promise<Workspace | undefined> => ipcRenderer.invoke('open', index),
   save: (details?: Details): Promise<Workspace> => ipcRenderer.invoke('save', details),
-  edit: (tracks: Track[], script?: string): Promise<void> => ipcRenderer.invoke('edit', tracks, script),
+  edit: (tracks: Track[], script?: string, writing?: Writing): Promise<void> => ipcRenderer.invoke('edit', tracks, script, writing),
+  attach: (url?: string): Promise<Workspace> => ipcRenderer.invoke('attach', url),
+  source: (id: string): Promise<string> => ipcRenderer.invoke('source', id),
+  startTake: (): Promise<void> => ipcRenderer.invoke('take-start'),
+  writeTake: (chunk: ArrayBuffer): Promise<void> => ipcRenderer.invoke('take-write', chunk),
+  finishTake: (): Promise<Workspace> => ipcRenderer.invoke('take-finish'),
+  onStopTake: (callback: () => void) => listen('take-stop', callback),
   connect: (fresh: boolean): Promise<ChatSession> => ipcRenderer.invoke('connect', fresh),
   chat: (request: ChatRequest): Promise<ChatResult> => ipcRenderer.invoke('chat', request),
   onChat: (callback: (event: ChatEvent) => void) => listen('chat-event', callback),

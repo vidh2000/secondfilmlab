@@ -27,6 +27,17 @@ The FFmpeg setup command verifies the SHA-256 of the [Gyan Windows essentials bu
 - Click the resolution in the toolbar to edit project settings. Changes and imports save automatically. Ctrl+S saves explicitly. Ctrl+Z and Ctrl+Y undo and redo within the session. Undoing an import leaves its files on disk.
 - Return to **Projects** for recent projects. To move a project, close it and move the entire folder. Use **Open project** (Ctrl+O) to select its `project.json`. Restore missing files at the paths shown in the preview.
 
+## Write and record
+
+Choose a starting point on **New project**, then switch between **Write**, **Record** and **Edit** at any time. Imported footage and manual scripts work without research or Codex.
+
+- **Research** accepts public article links, arXiv links, DOIs and PDFs up to 64 MB each. Read the extracted text, add notes or paste a summary. Text and PDF copies stay in `sources/`. Removing a source from the list keeps its files. For restricted or script-rendered pages, attach an authorised PDF or paste notes. Scanned pages need a text layer.
+- Source extraction uses Python 3.11 with PyMuPDF and Beautiful Soup. Both were already installed here. For a fresh machine use `py -3.11 -m pip install PyMuPDF==1.28.2 beautifulsoup4==4.12.2` in the Python installation visible to `py -3.11 -I`. Check PyMuPDF licensing before distribution.
+- **Topic & ideas** accepts a brief and audience. **Generate ideas** uses Codex. Choose a hook, edit the angle and use **Generate script & plan**. The script, outline and storyboard are editable. For current claims, supply sources. Check the original evidence and citations before publishing.
+- Select script text, enter a direction and choose **Rewrite selection**. Without a selection, revise the active document. The words-per-minute slider estimates speaking time. **Approve script** saves a separate recording copy. Further edits and Codex turns leave it unchanged.
+- **Record** offers rehearsal with a draft, a separately approved script or no script. Float the reader near a lens, mirror it for a physical prompter or use full screen. Space plays or pauses, R resets, ↑/↓ adjust speed. Drag the progress slider to resume at a passage.
+- Record on your phone and choose **Import recording**, or choose **Preview camera** for local webcam access. Select the camera and microphone, preview again after changing inputs, then **Start recording**. Stop to save the WebM take in the project media library. The recording includes the prompter countdown for trimming. **Camera off** or leaving Record releases the devices.
+
 ## Codex
 
 Open **Codex** in the editor sidebar and choose **Connect Codex**. The project pins its own [Codex CLI](https://learn.chatgpt.com/docs/app-server) through npm. Electron starts `codex.exe app-server --stdio` over private pipes. The CLI reuses your [ChatGPT login](https://learn.chatgpt.com/docs/auth). If signed out, run `.\node_modules\.bin\codex.cmd login` in the project folder and choose ChatGPT. The app rejects API-key accounts and checks the reported usage limits before sending each turn. Hover over **ChatGPT connected** to see the CLI's plan code.
@@ -35,14 +46,16 @@ The picker loads the signed-in CLI's selectable models on connection. Refresh to
 
 Send with Enter, or use Shift+Enter for a newline. Codex can read project metadata, the draft script, tracks, playhead and selection. It can edit clips, titles, colour, audio settings and the script. Open **Script** to view or edit the draft manually. A completed turn saves as one undo step. Cancellation, failed turns and changes to the project during a turn discard staged edits.
 
-Chat uses your online ChatGPT allowance. The two project tools send text and metadata, including filenames, without attaching footage or local paths. Shell access, external MCP servers, plugins and web search are disabled for this integration. The CLI keeps conversation history. The app stores a thread ID per project in Windows app data. Reopen the project and reconnect to resume on the same machine. **New chat** starts a separate conversation.
+Chat and generation actions use your online ChatGPT allowance. Project tools can send script text, extracted source passages, URLs, notes and metadata including filenames. They omit media paths and footage. Shell access, external MCP servers, plugins and general web search are disabled. The CLI keeps conversation history. The app stores a thread ID per project in Windows app data. Reopen the project and reconnect to resume. Use **New chat** to activate the new writing and source tools on conversations created in M03.
 
 ## Implementation progress
 
 - [x] M01 — Electron, React, TypeScript, local projects and media library. Windows smoke checks used synthetic MP4, rotated MOV, WAV, PNG, SVG, JPEG and AVI. Tested playback and seeking, preview conversion, settings, undo/redo, and reopening a moved project without its original sources.
 - [x] M02 — Manual multitrack editing, shared Remotion player and renderer, per-clip colour, H.264/AAC export. Synthetic Windows checks covered vertical 1080×1920 at 30 fps and landscape 1920×1080 at 25 fps, cut/trim, undo, reopen, simultaneous motion, timed audio, colour isolation, cancellation and output playback. One 60-frame layered render took 26 seconds with NVENC. Profile longer renders and test real phone footage during polish.
 - [x] M03 — Verified ChatGPT login, streaming, thread resume, follow-up edits and cancellation with Luna on CLI 0.150.1. Pinned CLI 0.180.0 returned nine models on the same account. Verified model switching, the reasoning slider, an Astra 6.3 High script and title edit, and grouped undo/redo in Electron. The test returned tool activity without a reasoning summary. Image understanding, web acquisition and render review remain unverified.
-- [ ] M04 — Research, scripts, teleprompter and recording after M03 review and commit. Follow [the plan](secondfilmlab_development_plan.md#8-implementation-milestones-deliver-real-vertical-slices) for M04–M09.
+- [x] M04 — Verified public arXiv, DOI, HTML and local PDF extraction, topic ideas, source-based script, outline and storyboard generation, selected rewrites, approval and reopening. Exercised the mirrored floating and full-screen reader and synthetic webcam/mic capture. Imported the take into a footage-only project and decoded its vertical 1080×1920 H.264/AAC export. Capture prefers 720p and software VP8 to reduce startup delay. Windows reports a USB webcam and Realtek microphone. Physical capture remains untested.
+- [ ] M05 — Transcription, visual analysis and Auto Edit after M04 review and commit. See [the plan](secondfilmlab_development_plan.md#8-implementation-milestones-deliver-real-vertical-slices).
+- [ ] M06 — Include Codex selection and capture of relevant public webpage regions, such as half a page, alongside paper figures, image search and editable visual assets. M04 reads supplied text sources only.
 
 Electron main owns the project, history, atomic JSON writes, FFmpeg jobs and settings in `app.getPath('userData')`. The sandboxed React UI uses a small preload bridge and requests assets by ID. `project.ts` defines the shared format. Originals are copied into `media/` with relative paths. Derived previews and thumbnails live in `cache/`.
 

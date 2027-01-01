@@ -7,6 +7,8 @@ dist/
 secondfilmlab-projects/
 **/project.json
 **/media/
+**/sources/
+__pycache__/
 **/cache/
 **/exports/
 **/references/

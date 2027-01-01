@@ -1,14 +1,20 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
 import { createReadStream } from 'node:fs'
-import { lstat } from 'node:fs/promises'
+import { lstat, open, type FileHandle } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Asset, ChatRequest, ChatResult, Details, Progress, Settings, Track } from '../project'
+import type { Asset, ChatRequest, ChatResult, Details, Progress, Settings, Track, Writing } from '../project'
 import { Codex } from './codex'
 import { lengthFrames } from '../timeline'
-import { extensions, importFile, makePreview, poster, previewPath } from './media'
+import { extensions, finishTake, importFile, makePreview, poster, previewPath } from './media'
+import { extractSource, readSource } from './sources'
 import { readSettings, Session, writeJson } from './projects'
+
+// Chromium's hardware encoder can drop the first seconds of a cold webcam take
+// on this laptop. The separate FFmpeg export path still uses NVENC.
+app.commandLine.appendSwitch('disable-accelerated-video-encode')
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'lab', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true },
@@ -151,8 +157,75 @@ async function setup(window: BrowserWindow) {
     await current().save(input)
     return remember(current())
   })
-  handle('edit', (tracks: Track[], script?: string) =>
-    current().edit(tracks, script === undefined ? undefined : { script }))
+  handle('edit', (tracks: Track[], script?: string, writing?: Writing) => {
+    const session = current()
+    return session.edit(tracks, { script: script ?? session.project.script, writing: writing ?? session.project.writing })
+  })
+  // Source copies are immutable. Reading one need not wait for a draft autosave.
+  ipcMain.handle('source', (event, id: string) => {
+    if (event.senderFrame !== window.webContents.mainFrame) throw new Error('Unexpected frame')
+    return readSource(current().state(), id)
+  })
+  handle('attach', async (url?: string) => {
+    const session = current()
+    const files = url ? [url] : (await dialog.showOpenDialog(window, {
+      title: 'Attach PDFs', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    })).filePaths
+    const writing = session.project.writing
+    const sources = [...writing?.sources ?? []]
+    job = new AbortController()
+    try {
+      for (const [i, value] of files.entries()) {
+        window.webContents.send('progress', { stage: 'Reading source', name: url || basename(value), index: i + 1, total: files.length })
+        sources.push(await extractSource(session.directory, url ? 'url' : 'pdf', value, job.signal))
+      }
+      if (files.length) await session.edit(session.project.tracks, { writing: { ...writing, sources } })
+      return session.state()
+    } finally {
+      job = undefined
+    }
+  })
+
+  // Reserve the project writer until the last chunk has reached disk.
+  let take: { id: string; file: FileHandle } | undefined
+  ipcMain.handle('take-start', async event => {
+    if (event.senderFrame !== window.webContents.mainFrame || busy || chatting) throw new Error('Finish the current operation first.')
+    busy = true
+    try {
+      const id = randomUUID()
+      take = { id, file: await open(join(current().directory, 'media', id + '.webm'), 'wx') }
+    } catch (error) {
+      busy = false
+      throw error
+    }
+  })
+  ipcMain.handle('take-write', (event, bytes: ArrayBuffer) => {
+    if (event.senderFrame !== window.webContents.mainFrame || !take) throw new Error('No active recording.')
+    return take.file.writeFile(new Uint8Array(bytes))
+  })
+  ipcMain.handle('take-finish', async event => {
+    if (event.senderFrame !== window.webContents.mainFrame || !take) throw new Error('No active recording.')
+    const { file, id } = take
+    take = undefined
+    try {
+      await file.close()
+      const session = current()
+      await session.addAssets([await finishTake(session.directory, id)])
+      return session.state()
+    } catch (error) {
+      throw new Error('Check media/' + id + '.webm in the project. ' + (error as Error).message)
+    } finally {
+      busy = false
+    }
+  })
+  window.on('close', () => { if (take) window.webContents.send('take-stop') })
+  window.webContents.on('render-process-gone', () => {
+    if (take) {
+      void take.file.close()
+      take = undefined
+      busy = false
+    }
+  })
 
   // Chat may take a while. Keep the editor usable and reserve the writer only
   // for committing the finished turn, provided the original snapshot still matches.
@@ -184,8 +257,8 @@ async function setup(window: BrowserWindow) {
       }
       busy = true
       try {
-        const { tracks, script } = draft.project
-        await session.edit(tracks, script === undefined ? undefined : { script })
+        const { tracks, script, writing } = draft.project
+        await session.edit(tracks, { script, writing })
         return { text, workspace: session.state(), clipId: draft.clipId }
       } finally {
         busy = false
@@ -254,9 +327,26 @@ async function start() {
     webPreferences: { preload: join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
   window.removeMenu()
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (url !== 'about:blank' || frameName !== 'prompter') return { action: 'deny' }
+    return { action: 'allow', overrideBrowserWindowOptions: {
+      alwaysOnTop: true, autoHideMenuBar: true, minWidth: 420, minHeight: 260, backgroundColor: '#101114',
+    } }
+  })
+  let reader: Electron.WebContents | undefined
+  window.webContents.on('did-create-window', child => {
+    reader = child.webContents
+    child.on('closed', () => { reader = undefined })
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    child.webContents.on('will-navigate', event => event.preventDefault())
+  })
   window.webContents.on('will-navigate', event => event.preventDefault())
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  const allowed = (contents: Electron.WebContents | null, permission: string) =>
+    (contents === window.webContents && (permission === 'media' || permission === 'fullscreen'))
+    || (contents === reader && permission === 'fullscreen')
+  window.webContents.session.setPermissionCheckHandler(allowed)
+  window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(allowed(contents, permission) && details.isMainFrame))
   window.on('close', event => {
     if (busy) { event.preventDefault(); job?.abort() }
   })

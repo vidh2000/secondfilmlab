@@ -1,25 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Player, type PlayerRef } from '@remotion/player'
 import { Maximize, Pause, Play, StepBack, StepForward } from 'lucide-react'
-import type { Asset, ChatRequest, ChatResult, Clip, Track, Workspace } from '../project'
+import type { Asset, ChatRequest, ChatResult, Clip, Passage, Track, Workspace, Writing } from '../project'
 import { end, fits, lengthFrames, newClip, place, remove, sourceFrames, split } from '../timeline'
 import { Film } from '../video/Film'
 import { Library, Media } from './Library'
 import { Inspector } from './Inspector'
-import { Chat } from './Chat'
+import { Chat, type Generate } from './Chat'
+import { Write } from './Write'
+import { RecordPage } from './Record'
+import type { Page } from './ProjectForm'
 import { drag, timecode, Timeline } from './Timeline'
 
 type Props = {
   workspace: Workspace
   busy: boolean
-  edit: (tracks: Track[], script?: string) => void
+  edit: (tracks: Track[], script?: string, writing?: Writing) => void
+  page: Page
+  setPage: (page: Page) => void
+  setRecording: (active: boolean) => void
+  onTake: (result: Workspace) => void
+  attach: (url?: string) => void
   ask: (request: ChatRequest) => Promise<ChatResult>
   report: (message: string) => void
   importMedia: () => void
   preview: (id: string, ready: () => void) => void
 }
 
-export function Editor({ workspace, busy, edit, ask, report, importMedia, preview }: Props) {
+export function Editor({ workspace, busy, edit, ask, report, importMedia, preview,
+  page, setPage, setRecording, onTake, attach }: Props) {
+  const writing = page !== 'Edit' && page !== 'Record'
+  const generate = useRef<Generate>(null)
   const { project, missing } = workspace
   const { format, assets } = project
   const { width, height, fps } = format
@@ -76,9 +87,10 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   }, [revision, fps, source, current?.id])
 
   useEffect(() => {
-    if (busy || source) player.current?.pause()
+    if (busy || source || page !== 'Edit') player.current?.pause()
+    if (page !== 'Edit') setSource(false)
     if (!current) setSource(false)
-  }, [busy, source, current])
+  }, [busy, source, current, page])
 
   useEffect(() => {
     if (frame > Math.max(0, length - 1) && !draft) seek(length - 1)
@@ -101,8 +113,8 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
     if (now < c.start || now >= end(c)) seek(c.start)
   }
 
-  async function chat(text: string, model: string, effort?: string) {
-    const result = await ask({ text, model, effort, clipId: clip?.id, frame: player.current!.getCurrentFrame() })
+  async function chat(text: string, model: string, effort?: string, passage?: Passage) {
+    const result = await ask({ text, model, effort, passage, clipId: clip?.id, frame: player.current!.getCurrentFrame() })
     if (result.workspace) {
       setBypass(undefined)
       setSource(false)
@@ -172,7 +184,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (busy || document.querySelector('dialog[open]') || (e.target as HTMLElement).closest?.('input, textarea, select')) return
+      if (page !== 'Edit' || busy || document.querySelector('dialog[open]') || (e.target as HTMLElement).closest?.('input, textarea, select')) return
       const k = e.key.toLowerCase()
       const now = player.current!.getCurrentFrame()
       if (e.ctrlKey) {
@@ -198,8 +210,13 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   })
 
   const visible = clip && frame >= clip.start && frame < end(clip) && asset?.kind !== 'audio' && !row?.hidden
-  return <main ref={editor} className="editor">
+  return <main ref={editor} className={'editor ' + (writing ? 'writing' : page === 'Record' ? 'recording' : '')}>
+    {page === 'Record' && <RecordPage project={project} importMedia={importMedia} setRecording={setRecording}
+      onTake={next => { onTake(next); setMediaId(next.project.assets.at(-1)?.id) }} setPage={setPage} />}
     <div className={'workspace' + (panel === 'Codex' ? ' chatting' : '')}>
+      {writing && <Write project={project} start={page} attach={attach} record={() => setPage('Record')}
+        edit={(script, writing) => edit(project.tracks, script, writing)}
+        generate={(text, passage) => generate.current?.(text, passage)} />}
       <Library workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
         importMedia={importMedia} insert={insert} />
       <section className="monitor">
@@ -249,19 +266,19 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
         </div>}
       </section>
       <section className="sidebar">
-        <div className="switch">
+        {writing ? <h2>Codex</h2> : <div className="switch">
           {['Clip', 'Script', 'Codex'].map(name => <button key={name} aria-pressed={panel === name}
             onClick={() => { setBypass(undefined); setPanel(name) }}>{name}</button>)}
-        </div>
-        {panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update}
+        </div>}
+        {!writing && panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update}
           bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />}
-        {panel === 'Script' && <textarea key={project.script} className="script"
+        {!writing && panel === 'Script' && <textarea key={project.script} className="script"
           aria-label="Draft script" placeholder="Write your draft script here…" defaultValue={project.script}
           onBlur={e => {
             const text = e.target.value
             if (text !== (project.script ?? '')) edit(tracks, text)
           }} />}
-        <Chat visible={panel === 'Codex'} send={chat} />
+        <Chat ref={generate} visible={writing || (page === 'Edit' && panel === 'Codex')} send={chat} />
       </section>
     </div>
     <Timeline tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
