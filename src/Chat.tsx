@@ -20,8 +20,9 @@ function Activity({ stage }: { stage: string }) {
 
 export type Generate = (text: string, passage?: Passage) => void
 
-export function Chat({ visible, send, ref }: {
+export function Chat({ visible, send, ref, onModel }: {
   ref: Ref<Generate>
+  onModel: (selection: { model: string; effort?: string }) => void
   visible: boolean
   send: (text: string, model: string, effort?: string, passage?: Passage) => Promise<ChatResult>
 }) {
@@ -39,6 +40,8 @@ export function Chat({ visible, send, ref }: {
   const [error, setError] = useState('')
   const [changed, setChanged] = useState(false)
   const log = useRef<HTMLDivElement>(null)
+
+  useEffect(() => onModel({ model, effort }), [model, effort, onModel])
 
   useEffect(() => {
     const unsubscribe = lab.onChat(event => {

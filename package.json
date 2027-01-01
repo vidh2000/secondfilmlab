@@ -5,6 +5,7 @@
   "main": "dist/electron/main.js",
   "scripts": {
     "setup:ffmpeg": "node scripts/ffmpeg.mjs",
+    "setup:analysis": "node scripts/analysis.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc && vite build --base ./ --outDir dist/ui && node scripts/bundle.mjs",
     "start": "set ELECTRON_RUN_AS_NODE=& electron .",

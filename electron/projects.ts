@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import type { Asset, Details, Project, Settings, Track, Workspace, Writing } from '../project'
+import type { Asset, AutoReport, Details, Project, Settings, Track, Workspace, Writing } from '../project'
 import { emptyTimeline, end, original, retime, sourceFrames } from '../timeline'
 import { extensions } from './media'
 
@@ -50,6 +50,10 @@ export function validateWriting(w: Writing) {
 
 function validate(project: Project) {
   if (project.writing !== undefined) validateWriting(project.writing)
+  if (project.auto && (!Array.isArray(project.auto.analyses) || !Array.isArray(project.auto.edits)
+    || project.auto.analyses.some(a => !uuid.test(a.assetId) || !Array.isArray(a.words) || !Array.isArray(a.scenes)))) {
+    throw new Error('Invalid footage analysis.')
+  }
   if (project.version !== 1 || !uuid.test(project.id) || !Array.isArray(project.assets)
     || (project.script !== undefined && typeof project.script !== 'string')) {
     throw new Error('Unsupported project file.')
@@ -97,7 +101,7 @@ export function validateTimeline({ tracks, assets, format }: Project) {
         || c.duration < 1 || c.start < previousEnd || c.offset + c.duration > sourceFrames(asset, format.fps)) {
         throw new Error('Invalid clip timing or overlap. Use a separate track for overlapping clips.')
       }
-      if (![c.x, c.y, c.scale, c.opacity, c.rotation, c.volume].every(Number.isFinite)
+      if (![c.x, c.y, c.scale, c.opacity, c.rotation, c.volume, c.punch ?? 0].every(Number.isFinite)
         || c.scale <= 0 || c.volume < 0 || c.volume > 100 || !['contain', 'cover'].includes(c.fit)
         || (c.grade && !Object.keys(original).every(k => Number.isFinite(c.grade![k as keyof typeof original])))) {
         throw new Error('Invalid clip properties.')
@@ -161,7 +165,7 @@ export class Session {
     return this.commit(input && details(input))
   }
 
-  edit(tracks: Track[], changes?: Details | { script?: string; writing?: Writing }) {
+  edit(tracks: Track[], changes?: Details | { script?: string; writing?: Writing; auto?: AutoReport }) {
     if (changes && 'script' in changes && changes.script !== undefined && typeof changes.script !== 'string') throw new Error('Invalid script.')
     if (changes && 'writing' in changes && changes.writing !== undefined) validateWriting(changes.writing)
     validateTimeline({ ...this.project, ...changes, tracks })
@@ -177,7 +181,7 @@ export class Session {
     const to = direction === 'undo' ? this.redo : this.undo
     const next = from.at(-1)
     if (next) {
-      await this.commit({ ...next, script: next.script, writing: next.writing }, to)
+      await this.commit({ ...next, script: next.script, writing: next.writing, auto: next.auto }, to)
       from.pop()
     }
   }

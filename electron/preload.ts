@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace, Writing } from '../project'
+import type { AutoRequest, ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace, Writing } from '../project'
 
 function listen<T>(channel: string, callback: (data: T) => void) {
   const listener = (_: Electron.IpcRendererEvent, data: T) => callback(data)
@@ -25,6 +25,9 @@ const api = {
   onChat: (callback: (event: ChatEvent) => void) => listen('chat-event', callback),
   cancelChat: () => ipcRenderer.send('chat-cancel'),
   disconnect: () => ipcRenderer.send('disconnect'),
+  autoEdit: (request: AutoRequest): Promise<Workspace | undefined> => ipcRenderer.invoke('auto-edit', request),
+  sceneNote: (id: string, index: number, note: string, manualTop?: number): Promise<Workspace> =>
+    ipcRenderer.invoke('scene-note', id, index, note, manualTop),
   exportFilm: (): Promise<string | undefined> => ipcRenderer.invoke('export'),
   showExport: (): Promise<void> => ipcRenderer.invoke('show-export'),
   history: (direction: 'undo' | 'redo'): Promise<Workspace> => ipcRenderer.invoke('history', direction),

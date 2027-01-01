@@ -68,8 +68,9 @@ export function Film({ assets, tracks, format, base, bypass, onFailure }: FilmPr
       const title = c.title
       const grade = bypass === c.id ? undefined : c.grade
       const filter = 'grade-' + c.id
+      const scale = c.scale * (1 + (c.punch ?? 0) / 100)
       const style: CSSProperties = {
-        position: 'absolute', width: c.scale + '%', height: c.scale + '%',
+        position: 'absolute', width: scale + '%', height: scale + '%',
         left: c.x + '%', top: c.y + '%', transform: 'translate(-50%, -50%) rotate(' + c.rotation + 'deg)',
         opacity: row.hidden ? 0 : c.opacity / 100, objectFit: c.fit,
       }
@@ -89,7 +90,8 @@ export function Film({ assets, tracks, format, base, bypass, onFailure }: FilmPr
           <div style={{
             fontFamily: title.font, fontWeight: title.bold ? 700 : 400, fontSize: title.size * c.scale / 100,
             textAlign: title.align, color: title.colour, lineHeight: 1.15, width: '92%',
-            whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textShadow: '0 2px 6px #0009',
+            whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+            textShadow: c.captionOf ? '0 3px 10px #000, 0 0 4px #000' : '0 2px 6px #0009',
           }}>{title.text}</div>
         </div> : asset && (asset.kind === 'image' ? <Img src={src} style={style} onError={onError} />
           : asset.kind === 'audio' || row.hidden ? !sound.muted && <Html5Audio src={src} {...sound} onError={onError} />

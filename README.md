@@ -9,6 +9,7 @@ Use 64-bit Windows 11, Node.js 24 with npm and an installed Chrome or Edge for e
 ```powershell
 npm.cmd ci
 npm.cmd run setup:ffmpeg
+npm.cmd run setup:analysis
 npm.cmd run dev
 ```
 
@@ -38,6 +39,15 @@ Choose a starting point on **New project**, then switch between **Write**, **Rec
 - **Record** offers rehearsal with a draft, a separately approved script or no script. Float the reader near a lens, mirror it for a physical prompter or use full screen. Space plays or pauses, R resets, ↑/↓ adjust speed. Drag the progress slider to resume at a passage.
 - Record on your phone and choose **Import recording**, or choose **Preview camera** for local webcam access. Select the camera and microphone, preview again after changing inputs, then **Start recording**. Stop to save the WebM take in the project media library. The recording includes the prompter countdown for trimming. **Camera off** or leaving Record releases the devices.
 
+## Auto Edit
+
+On a fresh checkout, install Python 3.11 with the Windows `py` launcher. Run `npm.cmd run setup:analysis` once to install [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) in `.tools/analysis` and download the multilingual Small model. Setup detects NVIDIA hardware and installs CUDA libraries inside that environment. Use `npm.cmd run setup:analysis -- --cpu` to skip them. Models are cached under `%LOCALAPPDATA%\secondfilmlab\models`. Switching to Tiny, Base or Medium requires a one-time download.
+
+- Import footage, open **Edit → Auto Edit** and choose **Start Auto Edit**. An empty timeline starts with imported videos, or the other media if there are no videos. **Entire project** edits the main sequence and leaves other layers in place. **Selected clip** and **Time range** keep later material in place, so shortening the selection can leave a gap.
+- Choose a style and intensity and enable the operations you want. The app remembers these settings. **Analyse only** saves the transcript and sampled frames without changing the timeline. Reuse cached analysis or choose **Reanalyse cached footage** after changing a recording.
+- Transcription runs locally on the GPU with CPU fallback. The approved script or draft helps identify repeated takes. With **Use Codex for scene selection** enabled by default, Auto Edit sends up to 24 sampled frames, corresponding speech text, scene notes, measurements and the brief through your signed-in Codex account. Turn it off for local processing. If Codex is unavailable the app reports why and uses local measurements.
+- Open **Analysis** to read cut notes, seek from retained words or frames, add scene notes or adjust the clear area at the top of a frame. Correct individual captions on the timeline or apply one caption’s style and position to all. Punch-ins and colour remain editable. Ctrl+Z undoes the batch.
+
 ## Codex
 
 Open **Codex** in the editor sidebar and choose **Connect Codex**. The project pins its own [Codex CLI](https://learn.chatgpt.com/docs/app-server) through npm. Electron starts `codex.exe app-server --stdio` over private pipes. The CLI reuses your [ChatGPT login](https://learn.chatgpt.com/docs/auth). If signed out, run `.\node_modules\.bin\codex.cmd login` in the project folder and choose ChatGPT. The app rejects API-key accounts and checks the reported usage limits before sending each turn. Hover over **ChatGPT connected** to see the CLI's plan code.
@@ -46,7 +56,7 @@ The picker loads the signed-in CLI's selectable models on connection. Refresh to
 
 Send with Enter, or use Shift+Enter for a newline. Codex can read project metadata, the draft script, tracks, playhead and selection. It can edit clips, titles, colour, audio settings and the script. Open **Script** to view or edit the draft manually. A completed turn saves as one undo step. Cancellation, failed turns and changes to the project during a turn discard staged edits.
 
-Chat and generation actions use your online ChatGPT allowance. Project tools can send script text, extracted source passages, URLs, notes and metadata including filenames. They omit media paths and footage. Shell access, external MCP servers, plugins and general web search are disabled. The CLI keeps conversation history. The app stores a thread ID per project in Windows app data. Reopen the project and reconnect to resume. Use **New chat** to activate the new writing and source tools on conversations created in M03.
+Chat and generation actions use your online ChatGPT allowance. Project tools can send script text, extracted source passages, URLs, notes, transcripts, scene data and metadata including filenames. The separate Auto Edit vision request described above uses sampled images. Shell access, external MCP servers, plugins and general web search are disabled. The CLI keeps conversation history. The app stores a thread ID per project in Windows app data. Reopen the project and reconnect to resume. Use **New chat** to activate the new writing and source tools on conversations created in M03.
 
 ## Implementation progress
 
@@ -54,11 +64,11 @@ Chat and generation actions use your online ChatGPT allowance. Project tools can
 - [x] M02 — Manual multitrack editing, shared Remotion player and renderer, per-clip colour, H.264/AAC export. Synthetic Windows checks covered vertical 1080×1920 at 30 fps and landscape 1920×1080 at 25 fps, cut/trim, undo, reopen, simultaneous motion, timed audio, colour isolation, cancellation and output playback. One 60-frame layered render took 26 seconds with NVENC. Profile longer renders and test real phone footage during polish.
 - [x] M03 — Verified ChatGPT login, streaming, thread resume, follow-up edits and cancellation with Luna on CLI 0.150.1. Pinned CLI 0.180.0 returned nine models on the same account. Verified model switching, the reasoning slider, an Astra 6.3 High script and title edit, and grouped undo/redo in Electron. The test returned tool activity without a reasoning summary. Image understanding, web acquisition and render review remain unverified.
 - [x] M04 — Verified public arXiv, DOI, HTML and local PDF extraction, topic ideas, source-based script, outline and storyboard generation, selected rewrites, approval and reopening. Exercised the mirrored floating and full-screen reader and synthetic webcam/mic capture. Imported the take into a footage-only project and decoded its vertical 1080×1920 H.264/AAC export. Capture prefers 720p and software VP8 to reduce startup delay. Windows reports a USB webcam and Realtek microphone. Physical capture remains untested.
-- [ ] M05 — Transcription, visual analysis and Auto Edit after M04 review and commit. See [the plan](secondfilmlab_development_plan.md#8-implementation-milestones-deliver-real-vertical-slices).
+- [x] M05 — Local transcription, visual analysis and Auto Edit. Tested Small on the RTX 3050 Ti and CPU, including fallback. A synthetic spoken take produced two clips and four captions after removing a retake and pause. Checked caption timing against retained words and exported 4.5 s of 1080×1920 H.264/AAC. Astra inspected four silent shots, kept the two with content and removed blank ends. Verified undo/redo. Real-footage quality and rendered draft self-review remain for M08.
 - [ ] M06 — Include Codex selection and capture of relevant public webpage regions, such as half a page, alongside paper figures, image search and editable visual assets. M04 reads supplied text sources only.
 
 Electron main owns the project, history, atomic JSON writes, FFmpeg jobs and settings in `app.getPath('userData')`. The sandboxed React UI uses a small preload bridge and requests assets by ID. `project.ts` defines the shared format. Originals are copied into `media/` with relative paths. Derived previews and thumbnails live in `cache/`.
 
 `timeline.ts` holds frame-based edits. `video/Film.tsx` is shared by the player and a prebuilt render bundle. Export uses Remotion's bundled NVENC encoder with a software fallback. Only the current render's media are served on a temporary loopback address. Remotion checks ports on multiple interfaces, which can trigger Windows Firewall. Decline inbound network access. The editor needs no firewall exception. [Remotion licensing](https://www.remotion.dev/docs/license/pricing) covers individual use and teams of up to three under the free licence.
 
-Setup check on this laptop found Windows 11 Pro, i7-12700H, 32 GB RAM, RTX 3050 Ti Laptop (4 GB), Node 24.15, Python 3.11 via `py -3.11`, and Codex CLI 0.150.1 signed in with ChatGPT via `codex.cmd login status`. Test actual Faster-Whisper GPU support and CPU fallback in M05. The driver reports CUDA 12.7 support.
+Setup check on this laptop found Windows 11 Pro, i7-12700H, 32 GB RAM, RTX 3050 Ti Laptop (4 GB), Node 24.15, Python 3.11 via `py -3.11`, and Codex CLI 0.150.1 signed in with ChatGPT via `codex.cmd login status`. The driver reports CUDA 12.7 support.

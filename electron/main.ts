@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Asset, ChatRequest, ChatResult, Details, Progress, Settings, Track, Writing } from '../project'
+import type { Asset, AutoRequest, ChatRequest, ChatResult, Details, Progress, Settings, Track, Writing } from '../project'
+import { autoEdit, sample } from './analysis'
 import { Codex } from './codex'
 import { lengthFrames } from '../timeline'
 import { extensions, finishTake, importFile, makePreview, poster, previewPath } from './media'
@@ -56,6 +57,14 @@ function streamFile(file: string, size: number, range: string | null) {
 async function serve(request: Request) {
   const { hostname, pathname } = new URL(request.url)
   const session = current()
+  if (hostname === 'sample') {
+    const [, id, index] = pathname.split('/')
+    const analysis = session.project.auto?.analyses.find(a => a.assetId === id)
+    if (!analysis?.scenes[Number(index)]) return new Response(null, { status: 404 })
+    const file = sample(session.directory, id, Number(index))
+    if (!(await lstat(file).catch(() => null))?.isFile()) return new Response(null, { status: 404 })
+    return net.fetch(pathToFileURL(file).href)
+  }
   const asset = session.project.assets.find(a => a.id === pathname.slice(1))
   if (!asset || !['media', 'poster'].includes(hostname)) return new Response(null, { status: 404 })
   const proxy = previewPath(session.directory, asset)
@@ -269,6 +278,38 @@ async function setup(window: BrowserWindow) {
   })
   ipcMain.on('chat-cancel', () => codex?.cancel())
   ipcMain.on('disconnect', disconnect)
+  handle('auto-edit', async (request: AutoRequest) => {
+    if (chatting) throw new Error('Finish the current Codex turn first.')
+    const session = current()
+    const directory = join(app.getPath('userData'), 'codex', session.project.id)
+    job = new AbortController()
+    const report = (data: Progress) => window.webContents.send('progress', data)
+    try {
+      report({ stage: 'Preparing footage', index: 0, total: 0, name: '' })
+      await update({ ...settings, auto: request.options })
+      const { tracks, auto } = await autoEdit(session.state(), request, directory, job.signal, report)
+      job.signal.throwIfAborted()
+      await session.edit(tracks, { auto })
+      return session.state()
+    } catch (error) {
+      if (!job.signal.aborted) throw error
+    } finally {
+      job = undefined
+    }
+  })
+  handle('scene-note', async (id: string, index: number, note: string, manualTop?: number) => {
+    const session = current()
+    const auto = structuredClone(session.project.auto)
+    const scene = auto?.analyses.find(a => a.assetId === id)?.scenes[index]
+    if (!scene || typeof note !== 'string') throw new Error('Unknown scene.')
+    scene.note = note
+    if (manualTop !== undefined && (!Number.isFinite(manualTop) || manualTop < 0 || manualTop > 100)) {
+      throw new Error('Choose a clearance between 0 and 100%.')
+    }
+    scene.manualTop = manualTop
+    await session.edit(session.project.tracks, { auto })
+    return session.state()
+  })
   let lastExport: string | undefined
   handle('export', async () => {
     const { directory, project } = current()

@@ -26,6 +26,7 @@ export function drag(event: ReactPointerEvent, move: (e: PointerEvent) => void, 
 }
 
 type Props = {
+  autoEdit: React.ReactNode
   tracks: Track[]
   assets: Asset[]
   fps: number
@@ -42,7 +43,7 @@ type Props = {
   remove: () => void
 }
 
-export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, select,
+export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, select, autoEdit,
   insert, edit, preview, split, duplicate, remove }: Props) {
   const [zoom, setZoom] = useState(65)
   const [snap, setSnap] = useState(true)
@@ -101,6 +102,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
 
   return <section className="timeline">
     <div className="toolbar row">
+      {autoEdit}
       <button className="plain" onClick={() => edit([track('Layer ' + (tracks.length + 1)), ...tracks])}><Plus />Track</button>
       <button className="plain" onClick={() => insert()}><Type />Text</button>
       <div className="divider" />
@@ -149,7 +151,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
                 const asset = assets.find(a => a.id === c.assetId)
                 const label = asset?.name ?? c.title?.text
                 const waveform = asset?.kind === 'audio'
-                return <button className={'clip ' + (asset?.kind ?? 'text')} key={c.id}
+                return <button className={'clip ' + (c.captionOf ? 'subtitle' : asset?.kind ?? 'text')} key={c.id}
                   aria-pressed={c.id === selected?.id} title={label + ' · ' + c.duration + ' frames'}
                   style={{ left: c.start * unit, width: c.duration * unit }}
                   onPointerDown={e => startDrag(e, row, c, asset)}>

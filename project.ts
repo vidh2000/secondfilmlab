@@ -34,6 +34,8 @@ export type Grade = {
 export type Clip = {
   id: string
   assetId?: string
+  captionOf?: string
+  punch?: number
   title?: {
     text: string
     font: string
@@ -89,6 +91,52 @@ export type Writing = {
   approved?: string
 }
 
+// Source measurements use seconds and survive changes to the project frame rate.
+export type Word = { text: string; start: number; end: number; confidence: number }
+export type Scene = {
+  start: number; end: number; at: number
+  brightness: number; contrast: number; motion: number; db: number
+  description?: string; keep?: boolean; punch?: boolean; note?: string
+  safeTop?: number; manualTop?: number
+}
+export type Analysis = {
+  assetId: string
+  words: Word[]
+  scenes: Scene[]
+  language?: string
+  backend: string
+  model: string
+  requestedLanguage: string
+}
+export type AutoOptions = {
+  intensity: 'Restrained' | 'Balanced' | 'Fast'
+  style: 'Talking head' | 'General video'
+  brief: string
+  model: 'tiny' | 'base' | 'small' | 'medium'
+  device: 'auto' | 'cpu'
+  language: string
+  transcribe: boolean
+  pauses: boolean
+  retakes: boolean
+  scenes: boolean
+  captions: boolean
+  punch: boolean
+  colour: boolean
+  codex: boolean
+}
+export type AutoRequest = {
+  options: AutoOptions
+  scope: 'project' | 'clip' | 'range'
+  clipId?: string
+  from: number
+  to: number
+  analyseOnly: boolean
+  refresh: boolean
+  model?: string
+  effort?: string
+}
+export type AutoReport = { analyses: Analysis[]; summary: string; edits: string[] }
+
 export type Project = Details & {
   version: 1
   id: string
@@ -98,6 +146,7 @@ export type Project = Details & {
   tracks: Track[]
   script?: string
   writing?: Writing
+  auto?: AutoReport
 }
 
 export type ChatMessage = { role: 'user' | 'codex'; text: string }
@@ -114,7 +163,7 @@ export type ChatRequest = { text: string; frame: number; clipId?: string; model:
 export type ChatResult = { text: string; workspace?: Workspace; clipId?: string }
 
 export type Recent = Details & { directory: string }
-export type Settings = { root: string; recent: Recent[] }
+export type Settings = { root: string; recent: Recent[]; auto?: AutoOptions }
 export type Workspace = {
   directory: string
   project: Project

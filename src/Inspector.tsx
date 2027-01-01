@@ -10,6 +10,7 @@ type Props = {
   update: (change: Partial<Clip>, preview?: boolean) => void
   bypass: boolean
   compare: () => void
+  applyCaptionStyle: () => void
 }
 
 function Field({ label, value, min, max, change, slider }: {
@@ -33,7 +34,7 @@ function Field({ label, value, min, max, change, slider }: {
   </label>
 }
 
-export function Inspector({ clip, asset, fps, update, bypass, compare }: Props) {
+export function Inspector({ clip, asset, fps, update, bypass, compare, applyCaptionStyle }: Props) {
   const [colour, showColour] = useState(false)
   if (!clip) return <section className="inspector">
     <h2>Properties</h2>
@@ -87,11 +88,14 @@ export function Inspector({ clip, asset, fps, update, bypass, compare }: Props) 
             <option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option>
           </select>
         </div>
+        {clip.captionOf && <button onClick={applyCaptionStyle}>Apply style and position to all captions</button>}
       </>}
       {asset?.kind !== 'audio' && <>
         <h2>Transform</h2>
         <div className="row">{field('x', 'X %', -500, 500)}{field('y', 'Y %', -500, 500)}</div>
         {field('scale', 'Scale %', 1, 500, true)}
+        {video && <Field label="Punch-in %" min={0} max={80} value={clip.punch ?? 0} slider
+          change={(punch, preview) => update({ punch }, preview)} />}
         {field('opacity', 'Opacity %', 0, 100, true)}
         <div className="row">
           {field('rotation', 'Angle °', -360, 360)}

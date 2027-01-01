@@ -124,7 +124,7 @@ export class EditPlan {
     const { missing } = this.workspace
     if (name === 'read_project') {
       const { title, format, tracks, assets, script, writing } = this.project
-      return { title, format, tracks, script, writing, passage: this.request.passage, missing, frame: this.request.frame,
+      return { title, format, tracks, script, writing, auto: this.project.auto, passage: this.request.passage, missing, frame: this.request.frame,
         selectedClipId: this.request.clipId, assets: assets.map(({ path, ...metadata }) => metadata) }
     }
     if (name !== 'edit_project') throw new Error('Unknown tool.')

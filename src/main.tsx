@@ -104,7 +104,7 @@ function App() {
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (busy || recording || modal.current?.open || !e.ctrlKey) return
+      if (busy || recording || document.querySelector('dialog[open]') || !e.ctrlKey) return
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         if (e.key.toLowerCase() !== 's') return
         e.target.blur()
@@ -175,6 +175,7 @@ function App() {
         </nav>
         <Suspense fallback={<div className="empty">Opening editor…</div>}>
           <Editor key={project.id} workspace={workspace} edit={edit} ask={ask} busy={busy} report={setMessage}
+            load={load} defaults={settings?.auto}
             page={page} setPage={setPage} attach={url => load(() => lab.attach(url))}
             setRecording={setRecording} onTake={setWorkspace}
             importMedia={() => importMedia()} preview={(id, ready) => run(async () => {
@@ -203,7 +204,8 @@ function App() {
       <button onClick={lab.showExport}>Show in folder</button>
       <button title="Dismiss" onClick={() => setOutput('')}><X /></button></aside>}
     {progress && <aside role="status">
-      <span>{progress.stage} ({progress.index}/{progress.total}) · {progress.name}</span>
+      <span>{progress.stage}{progress.total > 0 && ' (' + progress.index + '/' + progress.total + ')'}
+        {progress.name && ' · ' + progress.name}</span>
       <button onClick={lab.cancel}>Cancel</button>
     </aside>}
   </div>

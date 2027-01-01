@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Player, type PlayerRef } from '@remotion/player'
 import { Maximize, Pause, Play, StepBack, StepForward } from 'lucide-react'
-import type { Asset, ChatRequest, ChatResult, Clip, Passage, Track, Workspace, Writing } from '../project'
+import type { Asset, AutoOptions, ChatRequest, ChatResult, Clip, Passage, Track, Workspace, Writing } from '../project'
+import { AnalysisPanel, AutoEdit } from './AutoEdit'
 import { end, fits, lengthFrames, newClip, place, remove, sourceFrames, split } from '../timeline'
 import { Film } from '../video/Film'
 import { Library, Media } from './Library'
@@ -13,6 +14,8 @@ import type { Page } from './ProjectForm'
 import { drag, timecode, Timeline } from './Timeline'
 
 type Props = {
+  load: (action: () => Promise<Workspace | undefined>) => void
+  defaults?: AutoOptions
   workspace: Workspace
   busy: boolean
   edit: (tracks: Track[], script?: string, writing?: Writing) => void
@@ -28,7 +31,7 @@ type Props = {
 }
 
 export function Editor({ workspace, busy, edit, ask, report, importMedia, preview,
-  page, setPage, setRecording, onTake, attach }: Props) {
+  page, setPage, setRecording, onTake, attach, load, defaults }: Props) {
   const writing = page !== 'Edit' && page !== 'Record'
   const generate = useRef<Generate>(null)
   const { project, missing } = workspace
@@ -46,6 +49,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   const [revision, setRevision] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [panel, setPanel] = useState('Clip')
+  const [model, setModel] = useState<{ model: string; effort?: string }>({ model: '' })
   const clipboard = useRef<Clip>(undefined)
   const tracks = draft ?? project.tracks
   const row = tracks.find(t => t.clips.some(c => c.id === clipId))
@@ -105,6 +109,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   }
 
   function select(c: Clip) {
+    if (panel === 'Analysis' || c.captionOf) setPanel('Clip')
     player.current?.pause()
     setSource(false)
     setBypass(undefined)
@@ -181,6 +186,17 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
     if (clip) edit(remove(tracks, clip.id))
     setClipId(undefined)
   }
+
+  function applyCaptionStyle() {
+    if (!clip?.title) return
+    const { title, x, y, scale } = clip
+    edit(tracks.map(t => ({ ...t, clips: t.clips.map(c => c.captionOf && c.title
+      ? { ...c, x, y, scale, title: { ...title, text: c.title.text } } : c) })))
+  }
+
+  useEffect(() => {
+    if (!project.auto && panel === 'Analysis') setPanel('Clip')
+  }, [project.auto, panel])
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -267,10 +283,11 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
       </section>
       <section className="sidebar">
         {writing ? <h2>Codex</h2> : <div className="switch">
-          {['Clip', 'Script', 'Codex'].map(name => <button key={name} aria-pressed={panel === name}
+          {['Clip', 'Script', ...(project.auto ? ['Analysis'] : []), 'Codex'].map(name => <button key={name} aria-pressed={panel === name}
             onClick={() => { setBypass(undefined); setPanel(name) }}>{name}</button>)}
         </div>}
-        {!writing && panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update}
+        {!writing && panel === 'Analysis' && <AnalysisPanel project={project} seek={seek} load={load} />}
+        {!writing && panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update} applyCaptionStyle={applyCaptionStyle}
           bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />}
         {!writing && panel === 'Script' && <textarea key={project.script} className="script"
           aria-label="Draft script" placeholder="Write your draft script here…" defaultValue={project.script}
@@ -278,10 +295,21 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
             const text = e.target.value
             if (text !== (project.script ?? '')) edit(tracks, text)
           }} />}
-        <Chat ref={generate} visible={writing || (page === 'Edit' && panel === 'Codex')} send={chat} />
+        <Chat ref={generate} visible={writing || (page === 'Edit' && panel === 'Codex')} send={chat} onModel={setModel} />
       </section>
     </div>
     <Timeline tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
+      autoEdit={<AutoEdit project={project} selected={clip} {...model} defaults={defaults} pause={() => player.current?.pause()}
+        run={request => load(async () => {
+          const next = await window.lab.autoEdit(request)
+          if (next) {
+            setPanel('Analysis')
+            setClipId(undefined)
+            setBypass(undefined)
+            seek(request.scope === 'range' ? request.from : request.scope === 'clip' ? clip?.start ?? 0 : 0)
+          }
+          return next
+        })} />}
       insert={insert} edit={edit} preview={setDraft} split={cut} duplicate={duplicate} remove={discard} />
   </main>
 }
