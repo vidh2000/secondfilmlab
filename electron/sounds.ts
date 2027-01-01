@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { addBeats, analyse, beatVersion } from './beats'
 import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { Asset, Sound, Workspace } from '../project'
@@ -54,69 +54,30 @@ function effect(name: string, seconds: number) {
   return wav
 }
 
-// All imported library WAVs are 48 kHz stereo PCM16. Read in small blocks,
-// comparing successive 10 ms windows to find attacks without loading a song into RAM.
-async function analyse(path: string) {
-  const rms: number[] = []
-  let power = 0, samples = 0
-  for await (const data of createReadStream(path, { start: 44 })) {
-    for (let i = 0; i < data.length; i += 2) {
-      power += (data.readInt16LE(i) / 32768) ** 2
-      if (++samples === 960) {
-        rms.push(Math.sqrt(power / samples))
-        power = samples = 0
-      }
-    }
-  }
-  if (samples) rms.push(Math.sqrt(power / samples))
-  const average = rms.reduce((sum, v) => sum + v, 0) / rms.length
-  if (!average) throw new Error('No audible samples in this sound.')
-  const levels: number[] = []
-  for (let i = 0; i < 96; i++) {
-    const from = Math.floor(i * rms.length / 96)
-    const to = Math.max(from + 1, Math.floor((i + 1) * rms.length / 96))
-    let peak = 0
-    for (let j = from; j < to; j++) peak = Math.max(peak, rms[j])
-    levels.push(Math.min(100, Math.round(peak * 300)))
-  }
-  const attacks = rms.map((v, i) => Math.max(0, v - (rms[i - 2] ?? 0)))
-  const onsets: number[] = []
-  for (let i = 0; i < attacks.length; i++) {
-    if (attacks[i] < average * .38 || attacks[i] < Math.max(...attacks.slice(i, i + 8))) continue
-    onsets.push(i / 100)
-    i += 13
-  }
-  // Estimate tempo from repeating energy attacks, leaving sparse material unlabelled.
-  let bpm: number | undefined
-  if (onsets.length >= 8) {
-    let best = 0
-    for (let lag = 33; lag <= 99; lag++) {
-      let score = 0
-      for (let i = lag + 1; i < attacks.length; i++) {
-        score += attacks[i] * (attacks[i - lag] + .5 * (attacks[i - lag - 1] + attacks[i - lag + 1]))
-      }
-      if (score > best) { best = score; bpm = Math.round(6000 / lag) }
-    }
-  }
-  const density = onsets.length * 100 / rms.length
-  const energy: Sound['energy'] = density > 3.4 ? 'High' : density > 1.6 ? 'Medium' : 'Low'
-  return { onsets, levels, bpm, energy }
-}
-
 let initial: Promise<Sound[]> | undefined
 async function load() {
   await mkdir(root, { recursive: true })
-  try {
-    return JSON.parse(await readFile(index, 'utf8')) as Sound[]
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+  const saved = await readFile(index, 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (saved !== undefined) {
+    const sounds: Sound[] = JSON.parse(saved, (key, value) => key === 'onsets' ? undefined : value)
+    let changed = false
+    for (const sound of sounds) {
+      if (sound.type !== 'music' || sound.beats?.version === beatVersion) continue
+      const path = soundFile(sound.id)
+      if (!(await lstat(path).catch(() => null))?.isFile()) continue
+      if (await addBeats(path, sound)) changed = true
+    }
+    if (changed) await writeJson(index, sounds)
+    return sounds
   }
   const sounds: Sound[] = []
   for (const [name, duration] of Object.entries({ Click: .08, Typing: .43, Pop: .16, Whoosh: .42, Impact: .58 })) {
     const id = randomUUID()
     await writeFile(soundFile(id), effect(name, duration), { flag: 'wx' })
     sounds.push({ id, name, duration, type: 'effect', tags: name.toLowerCase() + ', original',
-      energy: name === 'Impact' ? 'High' : name === 'Click' ? 'Low' : 'Medium', onsets: [], levels: [] })
+      energy: name === 'Impact' ? 'High' : name === 'Click' ? 'Low' : 'Medium', levels: [] })
   }
   await writeJson(index, sounds)
   return sounds
@@ -148,7 +109,7 @@ export async function importSound(path: string, type: Sound['type'], tags: strin
   try {
     await run('ffmpeg', ['-nostdin', '-i', path, '-vn', '-map_metadata', '-1', '-bitexact',
       '-ac', '2', '-ar', String(rate), '-c:a', 'pcm_s16le', file], signal)
-    const metrics = await analyse(file)
+    const metrics = await analyse(file, type === 'music')
     signal.throwIfAborted()
     const duration = ((await lstat(file)).size - 44) / (rate * 4)
     const sound = { id, name: basename(path, extname(path)), type, tags, duration, ...metrics }
@@ -165,7 +126,7 @@ export async function projectSound(workspace: Workspace, assets: Asset[], sound:
   if (existing) return existing
   const path = soundFile(sound.id)
   if (!(await lstat(path).catch(() => null))?.isFile()) throw new Error('Library file unavailable: ' + sound.name)
-  const { id, type, tags, energy, bpm, name } = sound
+  const { id, type, tags, energy, bpm, name, beats } = sound
   const asset = await importFile(workspace.directory, path, signal, () => {})
-  return { ...asset, name, sound: { id, name, type, tags, energy, bpm } }
+  return { ...asset, name, sound: { id, name, type, tags, energy, bpm, beats } }
 }

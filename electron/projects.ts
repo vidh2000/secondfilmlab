@@ -4,6 +4,7 @@ import { extname, join } from 'node:path'
 import type { Asset, AutoReport, Details, Project, Settings, Track, Workspace, Writing } from '../project'
 import { animations, checkCrop, emptyTimeline, end, original, retime, shapes, sourceFrames } from '../timeline'
 import { extensions } from './media'
+import { addBeats, beatVersion } from './beats'
 
 const folders = ['media', 'cache', 'graphics', 'sources', 'audio', 'exports']
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
@@ -158,6 +159,9 @@ export class Session {
     for (const asset of project.assets) {
       const info = await lstat(join(directory, asset.path)).catch(() => undefined)
       if (!info?.isFile()) missing.push(asset.id)
+      else if (asset.sound?.type === 'music' && asset.sound.beats?.version !== beatVersion && asset.path.endsWith('.wav')) {
+        await addBeats(join(directory, asset.path), asset.sound)
+      }
     }
     return new Session(directory, project, missing)
   }

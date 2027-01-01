@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, Magnet, Plus, Scissors, Trash2, Type, X } from 'lucide-react'
 import type { Asset, Clip, Track } from '../project'
-import { end, fits, lengthFrames, place, replaceVisual, sourceFrames, track, trim } from '../timeline'
+import { end, fits, lengthFrames, musicBeats, place, replaceVisual, sourceFrames, track, trim } from '../timeline'
 
 export function timecode(frame: number, fps: number) {
   const seconds = Math.floor(frame / fps)
@@ -49,6 +49,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
   const [snap, setSnap] = useState(true)
   const ruler = useRef<HTMLDivElement>(null)
   const unit = zoom / fps
+  const beats = useMemo(() => musicBeats(tracks, assets, fps), [tracks, assets, fps])
   const seconds = Math.max(12, Math.ceil(lengthFrames(tracks) / fps) + 4)
   const tick = [1, 2, 5, 10, 30, 60].find(n => n * zoom >= 60) ?? 60
   const at = (x: number) => Math.max(0, Math.round((x - ruler.current!.getBoundingClientRect().left) / unit))
@@ -69,7 +70,8 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
     select(clip)
     const edge = (e.target as HTMLElement).dataset.edge
     const limit = sourceFrames(asset, fps)
-    const targets = [frame, 0, ...tracks.flatMap(t => t.clips.filter(c => c !== clip).flatMap(c => [c.start, end(c)]))]
+    const targets = [frame, 0, ...tracks.flatMap(t => t.clips.filter(c => c !== clip)
+      .flatMap(c => [c.start, end(c), ...(beats[c.id] ?? [])]))]
     let next: Track[] | undefined
     drag(e, p => {
       let delta = Math.round((p.clientX - e.clientX) / unit)
@@ -111,7 +113,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
       <button title="Duplicate (Ctrl+D)" className="plain" disabled={!selected} onClick={duplicate}><Copy /></button>
       <button title="Delete and leave gap (Delete)" className="plain" disabled={!selected} onClick={remove}><Trash2 /></button>
       <span className="spacer" />
-      <button title="Snap to cuts and playhead (hold Alt to bypass)" aria-pressed={snap}
+      <button title="Snap to music beats, cuts and playhead (hold Alt to bypass)" aria-pressed={snap}
         className="plain" onClick={() => setSnap(!snap)}><Magnet />Snap</button>
       <label className="row">Zoom<input aria-label="Timeline zoom" type="range" min="5" max="360"
         value={zoom} onChange={e => setZoom(+e.target.value)} /></label>
@@ -123,6 +125,10 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
           <div ref={ruler} onPointerDown={scrub}>
             {Array.from({ length: Math.ceil(seconds / tick) }, (_, i) =>
               <span key={i} style={{ left: i * tick * zoom }}>{i * tick}s</span>)}
+            {Array.from(new Set(Object.values(beats).flat()), f =>
+              <b key={f} className="beat" style={{ left: f * unit, width: Math.min(5, zoom / 6) }}
+                title={'Beat · ' + timecode(f, fps) + ' · frame ' + f}
+                onPointerDown={e => { e.stopPropagation(); seek(f) }} />)}
           </div>
         </div>
         {tracks.map((row, i) => {
@@ -165,6 +171,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
                   {asset && <img alt="" draggable={false} style={waveform ? {
                     width: sourceFrames(asset, fps) * unit, left: -c.offset * unit,
                   } : undefined} src={(asset.kind === 'image' ? 'lab://media/' : 'lab://poster/') + asset.id} />}
+                  {beats[c.id]?.map(f => <b key={f} className="beat" style={{ left: (f - c.start) * unit - 1 }} />)}
                   <span className="truncate">{label}</span>
                   <i data-edge="left" /><i data-edge="right" />
                 </button>

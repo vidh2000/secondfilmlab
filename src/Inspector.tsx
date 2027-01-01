@@ -141,7 +141,7 @@ export function Inspector({ clip, asset, assets, fps, update, bypass, compare, a
           <button onClick={() => update({ crop: undefined })}>Reset crop</button>
         </details>}
         {video && <Field label="Punch-in %" min={0} max={80} value={clip.punch ?? 0} slider
-          change={(punch, preview) => update({ punch }, preview)} />}
+          change={(punch, preview) => update({ punch, autoPunch: undefined }, preview)} />}
         {field('opacity', 'Opacity %', 0, 100, true)}
         <div className="row">
           {field('rotation', 'Angle °', -360, 360)}

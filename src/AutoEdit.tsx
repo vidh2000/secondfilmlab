@@ -10,7 +10,7 @@ const initial: AutoOptions = {
   transcribe: true, pauses: true, retakes: true, scenes: true, captions: true, punch: true, colour: true, codex: true,
   photos: true, screenshots: true, footage: true, graphics: true, headings: true, transitions: true,
   music: true, effects: true, cleanup: true, strength: 55, room: false,
-  musicId: '', musicLevel: 32, effectsLevel: 35, duck: 72,
+  musicId: '', musicLevel: 32, effectsLevel: 35, duck: 0,
 }
 
 type Props = {
@@ -25,7 +25,9 @@ type Props = {
 
 export function AutoEdit({ project, selected, defaults, model, effort, run, pause }: Props) {
   const modal = useRef<HTMLDialogElement>(null)
-  const [options, set] = useState({ ...initial, ...defaults, ...project.auto?.audio })
+  // Older app settings also contained the last project's creative direction.
+  const [options, set] = useState({ ...initial, ...defaults, brief: project.auto?.brief ?? '',
+    musicId: '', duck: 0, ...project.auto?.audio })
   const [scope, setScope] = useState<AutoRequest['scope']>('project')
   const [from, setFrom] = useState(0)
   const [to, setTo] = useState(0)
@@ -92,17 +94,17 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
         {toggle('pauses', 'Shorten pauses', true)}
         {toggle('retakes', 'Remove clear retakes', true)}
         {toggle('captions', 'Captions (2–3 words)', true)}
-        {toggle('punch', 'Camera punch-ins')}
+        {options.codex && toggle('punch', 'Camera punch-ins')}
         {toggle('colour', 'Correct colour & lighting')}
-        {toggle('codex', 'Codex scenes & visuals')}
+        {toggle('codex', 'Codex creative editing')}
         {toggle('music', 'Background music')}
-        {toggle('effects', 'Sound effects')}
+        {options.codex && toggle('effects', 'Sound effects')}
         {toggle('cleanup', 'Voice cleanup')}
       </div>
       <details>
         <summary>Audio selection & mix</summary>
         {options.music && <select aria-label="Soundtrack" value={options.musicId} onChange={e => update({ musicId: e.target.value })}>
-          <option value="">Automatic soundtrack</option>
+          <option value="">{options.codex ? 'Let Codex choose music' : 'Select music for local editing'}</option>
           {options.musicId && !songs.some(s => s.id === options.musicId) && <option value={options.musicId}>Unavailable track</option>}
           {songs.map(s => <option key={s.id} value={s.id}>{s.name} · {s.energy}</option>)}
         </select>}
@@ -110,7 +112,7 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
         <div className="mix">
           {options.music && level('musicLevel', 'Music volume')}
           {options.music && level('duck', 'Lower under speech')}
-          {options.effects && level('effectsLevel', 'Effects volume')}
+          {options.codex && options.effects && level('effectsLevel', 'Effects volume')}
           {options.cleanup && level('strength', 'Voice cleanup')}
           {options.cleanup && toggle('room', 'Reduce quiet room tails')}
         </div>
@@ -125,9 +127,10 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
           {toggle('transitions', 'Entrance animations')}
         </div>
         <p>Share up to 24 frames, transcript, source material and timeline with {model || 'your default Codex model'}.
-          Visuals can use public searches. Authorise attached figures in Research. Turn Codex off for local processing.</p>
+          Codex can search for visuals and read sound metadata. Authorise attached figures in Research.</p>
       </>}
-      <input placeholder="Creative brief, e.g. cinematic music, more images of Mars" value={options.brief} onChange={e => update({ brief: e.target.value })} />
+      {options.codex ? <input placeholder="Creative brief, e.g. start Orbital Pulse when Mars appears" value={options.brief} onChange={e => update({ brief: e.target.value })} />
+        : <p>Local editing uses your selected music. Enable Codex for prompt-directed edits, punch-ins and effects.</p>}
       <details>
         <summary>Transcription & analysis settings</summary>
         <div className="row">

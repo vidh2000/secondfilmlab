@@ -39,6 +39,18 @@ export function end(clip: Clip) {
   return clip.start + clip.duration
 }
 
+// Markers move with the music. Trimming or splitting only changes the visible range.
+export function musicBeats(tracks: Track[], assets: Asset[], fps: number) {
+  const sources = new Map(assets.map(a => [a.id, a.sound?.beats?.[fps]]))
+  const frames: Record<string, number[]> = {}
+  for (const row of tracks) for (const c of row.clips) {
+    const beats = c.assetId && sources.get(c.assetId)
+    if (beats) frames[c.id] = beats.filter(f => f >= c.offset && f < c.offset + c.duration)
+      .map(f => c.start + f - c.offset)
+  }
+  return frames
+}
+
 export function lengthFrames(tracks: Track[]) {
   return tracks.reduce((last, row) => row.clips.reduce((n, clip) => Math.max(n, end(clip)), last), 0)
 }

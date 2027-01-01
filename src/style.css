@@ -254,6 +254,10 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; padding: 0; he
 .ruler { position: sticky; top: 0; height: 26px; z-index: 4; background: #17181a; cursor: ew-resize }
 .ruler div, .bed { position: relative }
 .ruler span { position: absolute; border-left: 1px solid #54575d; bottom: 0; padding: 0 5px 4px; font-size: 11px }
+.beat { position: absolute; bottom: 0; background: #ffc875 }
+.ruler .beat { height: 7px; transform: translateX(-50%); cursor: pointer; border-radius: 2px 2px 0 0 }
+.ruler .beat:hover { background: white; height: 11px }
+.clip .beat { width: 1px; height: 100%; opacity: .72; pointer-events: none }
 .track, .ruler strong { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; padding: 0 7px; background: #202125; border-right: 1px solid #38393e }
 .ruler strong { color: var(--accent); justify-content: center; font-size: 14px; font-weight: 500 }
 .lane { height: clamp(42px, 5.7vh, 63px) }

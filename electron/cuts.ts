@@ -148,14 +148,9 @@ export function captions(clip: Clip, words: Word[], fps: number, talking: boolea
   return result
 }
 
-function treatment(clip: Clip, scene: Scene | undefined, asset: Asset, request: AutoRequest, index: number) {
+function treatment(clip: Clip, scene: Scene | undefined, asset: Asset, request: AutoRequest) {
   if (asset.kind !== 'video' || !scene) return
-  const { colour, punch, intensity, style } = request.options
-  if (punch) {
-    const zoom = scene.punch ?? (index % (style === 'Talking head' ? 2 : 3) === 1 && scene.motion < 25)
-    clip.punch = zoom ? { Restrained: 5, Balanced: 10, Fast: 16 }[intensity] : 0
-  }
-  if (colour && !clip.grade) {
+  if (request.options.colour && !clip.grade) {
     const exposure = Math.max(-12, Math.min(14, Math.round((115 - scene.brightness) / 4)))
     clip.grade = { exposure, contrast: scene.contrast < 44 ? 8 : 0, saturation: 3,
       warmth: 0, shadows: exposure > 0 ? 5 : 0, highlights: exposure < 0 ? -5 : 0, intensity: 75 }
@@ -171,7 +166,6 @@ export function cutProject(project: Project, request: AutoRequest, analyses: Ana
   const titles: Clip[] = []
   const replaced = new Set<string>()
   let ripple = 0
-  let shot = 0
   for (const c of row.clips) {
     const start = c.start - ripple
     if (!clips.includes(c)) { output.push({ ...c, start }); continue }
@@ -186,22 +180,6 @@ export function cutProject(project: Project, request: AutoRequest, analyses: Ana
     let kept = speech ? speechCuts(words, span, script, request, fps, edits) :
       options.scenes && scenes.length ? visualCuts(scenes, span, fps, edits) : [span]
     if (!kept.length) kept = [span]
-    // On long unbroken sentences punch in at word boundaries, never in the middle of a word.
-    if (options.punch && speech && asset.kind === 'video') {
-      const interval = fps * { Restrained: 7, Balanced: 4, Fast: 2.5 }[options.intensity]
-      kept = kept.flatMap(range => {
-        const pieces: Span[] = []
-        let begin = range.start
-        for (const w of words) {
-          const at = Math.round(w.start * fps)
-          if (at - begin >= interval && at < range.end - fps) {
-            pieces.push({ start: begin, end: at })
-            begin = at
-          }
-        }
-        return [...pieces, { start: begin, end: range.end }]
-      })
-    }
     let position = start + left
     let first = true
     function piece(offset: number, at: number, duration: number) {
@@ -215,6 +193,10 @@ export function cutProject(project: Project, request: AutoRequest, analyses: Ana
     if (left) piece(c.offset, start, left)
     for (const range of kept) {
       const next = piece(range.start, position, range.end - range.start)
+      if (next.autoPunch) {
+        delete next.punch
+        delete next.autoPunch
+      }
       // Reapply automatic voice settings only inside the selected range.
       if (next.autoVoice) {
         delete next.autoVoice
@@ -223,7 +205,7 @@ export function cutProject(project: Project, request: AutoRequest, analyses: Ana
       }
       retained.push(next)
       const midpoint = (range.start + range.end) / 2 / fps
-      treatment(next, scenes.find(s => s.start <= midpoint && s.end > midpoint), asset, request, shot++)
+      treatment(next, scenes.find(s => s.start <= midpoint && s.end > midpoint), asset, request)
       if (options.captions && speech) {
         replaced.add(c.id)
         titles.push(...captions(next, words, fps, options.style === 'Talking head'))

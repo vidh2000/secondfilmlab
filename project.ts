@@ -35,12 +35,12 @@ export type Sound = {
   duration: number
   energy: 'Low' | 'Medium' | 'High'
   bpm?: number
-  onsets: number[]
+  beats?: { version: number; [fps: number]: number[] }
   levels: number[]
 }
 
 export type Asset = {
-  sound?: Pick<Sound, 'id' | 'name' | 'type' | 'tags' | 'energy' | 'bpm'>
+  sound?: Omit<Sound, 'duration' | 'levels'>
   cleaned?: { source: string; strength: number; room: boolean }
   credit?: Credit
   id: string
@@ -87,6 +87,7 @@ export type Clip = {
   assetId?: string
   captionOf?: string
   punch?: number
+  autoPunch?: boolean
   title?: {
     text: string
     font: string
@@ -148,7 +149,7 @@ export type Word = { text: string; start: number; end: number; confidence: numbe
 export type Scene = {
   start: number; end: number; at: number
   brightness: number; contrast: number; motion: number; db: number
-  description?: string; keep?: boolean; punch?: boolean; note?: string
+  description?: string; keep?: boolean; note?: string
   safeTop?: number; manualTop?: number
 }
 export type Analysis = {
@@ -205,7 +206,7 @@ export type AutoRequest = {
   model?: string
   effort?: string
 }
-export type AutoReport = { analyses: Analysis[]; summary: string; edits: string[]; audio?: AudioOptions }
+export type AutoReport = { analyses: Analysis[]; summary: string; edits: string[]; audio?: AudioOptions; brief?: string }
 
 export type Project = Details & {
   version: 1

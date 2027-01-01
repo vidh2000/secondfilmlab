@@ -70,7 +70,7 @@ export async function insertSound(workspace: Workspace, project: Project, sound:
   if (!Number.isSafeInteger(duration) || duration < 1) throw new Error('Choose a range inside the sound.')
   const clip: Clip = {
     ...newClip(asset, fps, input.start, false), offset, duration,
-    volume: input.volume ?? (music ? 32 : 40), duck: music ? input.duck ?? 72 : undefined,
+    volume: input.volume ?? (music ? 32 : 40), duck: music ? input.duck : undefined,
     fadeIn: input.fadeIn ?? (music ? Math.min(Math.round(fps * .35), Math.floor(duration / 4)) : 0),
     fadeOut: input.fadeOut ?? (music ? Math.min(fps, Math.floor(duration / 3)) : 0),
     autoSound: automatic ? sound.type : undefined,
@@ -122,91 +122,25 @@ export async function audioEdit(workspace: Workspace, project: Project, request:
       auto.edits.push('Voice cleanup · ' + spoken.length + ' clips at ' + o.strength + '%')
     }
   }
-  const assets = new Map(project.assets.map(a => [a.id, a]))
-  const manual = project.tracks.flatMap(t => t.clips).filter(c => !c.autoSound && end(c) > from && c.start < to)
-  const hasMusic = manual.some(c => assets.get(c.assetId!)?.sound?.type === 'music')
-  const placed = manual.filter(c => assets.get(c.assetId!)?.sound?.type === 'effect')
-  const music = o.music && !hasMusic && !/\b(no|without|remove) (background )?music\b/i.test(o.brief)
-  const effects = o.effects && !/\b(no|without|remove) (sfx|sound effects)\b/i.test(o.brief)
-  if (!music && !effects) return project
-  const sounds = await library()
-  const beats: number[] = []
-  const energy = { Restrained: 'Low', Balanced: 'Medium', Fast: 'High' }[o.intensity]
-  if (music) {
-    const score = (s: Sound) => {
-      const requested = [s.name, ...s.tags.split(',')].some(tag => tag.trim().length > 2 && o.brief.toLowerCase().includes(tag.trim().toLowerCase()))
-      return (requested ? 10 : 0) + Number(s.energy === energy) * 2 + Number(s.duration * fps >= to - from)
-        + Number(o.style === 'Talking head' && s.tags.includes('cinematic'))
-    }
-    const song = sounds.filter(s => s.type === 'music' && (!o.musicId || s.id === o.musicId))
-      .sort((a, b) => score(b) - score(a))[0]
-    if (!song || song.duration < 1) auto.summary += ' No suitable music found. Import or select a soundtrack in Audio.'
-    else {
-      stage('Placing music', song.name)
-      let start = from
-      // On short edits take the most energetic passage for a fast opening.
-      while (start < to) {
+  // Offline, only use a soundtrack the user explicitly selected.
+  if (!o.codex && o.music && o.musicId) {
+    const song = (await library()).find(s => s.id === o.musicId && s.type === 'music')
+    if (!song) auto.edits.push('Selected soundtrack unavailable.')
+    else if (!overlapsMusic(project, from, to)) {
+      for (let start = from; start < to;) {
         signal.throwIfAborted()
-        const span = Math.round(song.duration * fps)
-        const duration = Math.min(to - start, span)
-        const high = song.levels.indexOf(Math.max(...song.levels))
-        let offset = o.intensity === 'Fast' && high > 0
-          ? Math.max(0, Math.min(span - duration, Math.round(span * high / song.levels.length) - fps)) : 0
-        // Slip music to land an attack on the first cut without moving speech.
-        const cut = retained.find(c => c.start > start && c.start < start + duration)
-        if (cut) {
-          const target = cut.start - start + offset
-          const hit = song.onsets.find(s => Math.round(s * fps) >= target)
-          if (hit != null && Math.round(hit * fps) - target <= fps) {
-            offset = Math.min(span - duration, Math.round(hit * fps) - cut.start + start)
-          }
-        }
         const added = await insertSound(workspace, project, song,
-          { start, duration, offset, volume: o.musicLevel, duck: o.duck }, signal, true)
+          { start, duration: to - start, volume: o.musicLevel, duck: o.duck }, signal, true)
         project = added.project
-        for (const onset of song.onsets) {
-          const at = start + Math.round(onset * fps) - offset
-          if (at >= start && at < end(added.clip)) beats.push(at)
-        }
         start = end(added.clip)
       }
-      auto.edits.push('Music · ' + song.name + ' · ' + o.duck + '% speech ducking')
+      auto.edits.push('Music · ' + song.name)
     }
   }
-  if (!effects) return project
-
-  // Prefer visible reveals over ordinary cuts. Captions never trigger a sound.
-  const cues = new Map<number, string>()
-  for (let i = 1; i < retained.length; i++) {
-    const c = retained[i]
-    if (c.punch !== retained[i - 1].punch) cues.set(c.start, c.punch ? 'Impact' : 'Whoosh')
-    else if (o.intensity !== 'Restrained') cues.set(c.start, 'Click')
-  }
-  const shots = new Set(retained.map(c => c.id))
-  for (const row of project.tracks) for (const c of row.clips) {
-    if (row.hidden || c.captionOf || c.start < from || c.start >= to || shots.has(c.id)) continue
-    const asset = c.assetId ? assets.get(c.assetId) : undefined
-    if (c.autoSound || asset?.kind === 'audio') continue
-    const cue = c.shape === 'counter' || c.shape === 'bar' ? 'Click'
-      : c.animation === 'slide' || asset?.kind === 'video' ? 'Whoosh'
-      : c.animation === 'pop' ? 'Pop' : c.title ? 'Typing' : 'Click'
-    cues.set(c.start, cue)
-  }
-  stage('Timing effects')
-  let last = -Infinity, total = 0
-  const gap = { Restrained: 2.4, Balanced: 1.15, Fast: .55 }[o.intensity] * fps
-  for (const [at, cue] of [...cues].sort(([a], [b]) => a - b)) {
-    if (at - last < gap || placed.some(c => Math.abs(c.start - at) < gap)) continue
-    const sound = sounds.filter(s => s.type === 'effect' && (s.name + ' ' + s.tags).toLowerCase().includes(cue.toLowerCase()))
-      .sort((a, b) => Number(b.energy === energy) - Number(a.energy === energy))[0]
-    if (!sound) continue
-    const beat = beats.find(b => Math.abs(at - b) <= fps * .08)
-    const start = Math.max(from, (beat ?? at) - (cue === 'Whoosh' ? Math.round(fps * .2) : 0))
-    const added = await insertSound(workspace, project, sound, { start, duration: to - start, volume: o.effectsLevel }, signal, true)
-    project = added.project
-    last = at
-    total++
-  }
-  auto.edits.push('Sound effects · ' + total + (total === 1 ? ' cue' : ' cues') + ', ' + beats.length + ' music onsets available')
   return project
+}
+
+export function overlapsMusic(project: Project, from: number, to: number) {
+  return project.tracks.some(t => t.clips.some(c => c.start < to && end(c) > from
+    && project.assets.some(a => a.id === c.assetId && a.sound?.type === 'music')))
 }

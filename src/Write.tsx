@@ -126,7 +126,7 @@ export function Write({ project, start, attach, record, edit, generate }: Props)
       <Field value={w.angle} placeholder="Choose an idea or describe your angle" save={angle => update({ angle })} />
       <button className="primary" onClick={() => {
         setView('Script')
-        generate('Read my brief, audience, sources and notes. Use the chosen angle or find the best story. Save angle, outline, hook-first spoken script and a beat-by-beat visual storyboard via edit_project. Aim for about ' + wpm + ' words for a minute unless specified. Cite supporting pages or URLs in the storyboard. ' + direction)
+        generate('Read my brief, audience, sources and notes. Use the chosen angle or find the best story. Save angle, outline, hook-first spoken script and a beat-by-beat visual storyboard via edit_project. Follow any requested duration at ' + wpm + ' words per minute. Otherwise let the story determine length. Cite supporting pages or URLs in the storyboard. ' + direction)
       }}><WandSparkles />Generate script & plan</button>
     </section>
     <section className="draft">

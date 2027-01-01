@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, Progress, Settings, Sound, Track, VisualQuery, Writing } from '../project'
 import { Visuals } from './visuals'
 import { autoEdit, sample } from './analysis'
-import { audioEdit, cleanVoice, insertSound } from './audioEdit'
+import { cleanVoice, insertSound } from './audioEdit'
 import { importSound, library, renameSound, soundFile } from './sounds'
 import { Codex, generateStill } from './codex'
 import { lengthFrames, newClip, place } from '../timeline'
@@ -307,11 +307,8 @@ async function setup(window: BrowserWindow) {
     const report = (data: Progress) => window.webContents.send('progress', data)
     try {
       report({ stage: 'Preparing footage', index: 0, total: 0, name: '' })
-      await update({ ...settings, auto: request.options })
-      const workspace = session.state()
-      const { retained, ...cut } = await autoEdit(workspace, request, directory, job.signal, report)
-      job.signal.throwIfAborted()
-      const { tracks, auto, assets } = await audioEdit(workspace, { ...workspace.project, ...cut }, request, retained, job.signal, report)
+      await update({ ...settings, auto: { ...request.options, brief: '', musicId: '', duck: 0 } })
+      const { tracks, auto, assets } = await autoEdit(session.state(), request, directory, job.signal, report)
       job.signal.throwIfAborted()
       await session.edit(tracks, { auto, assets })
       return session.state()
