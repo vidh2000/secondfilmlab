@@ -38,7 +38,8 @@ function details({ title, format }: Details): Details {
 
 // Never resolve an arbitrary path supplied by a project file.
 function validate(project: Project) {
-  if (project.version !== 1 || !uuid.test(project.id) || !Array.isArray(project.assets)) {
+  if (project.version !== 1 || !uuid.test(project.id) || !Array.isArray(project.assets)
+    || (project.script !== undefined && typeof project.script !== 'string')) {
     throw new Error('Unsupported project file.')
   }
   details(project)
@@ -60,7 +61,7 @@ function validate(project: Project) {
   validateTimeline(project)
 }
 
-function validateTimeline({ tracks, assets, format }: Project) {
+export function validateTimeline({ tracks, assets, format }: Project) {
   const ids = new Set<string>()
   function checkId(id: string) {
     if (!uuid.test(id) || ids.has(id)) throw new Error('Invalid or duplicate timeline ID.')
@@ -148,7 +149,8 @@ export class Session {
     return this.commit(input && details(input))
   }
 
-  edit(tracks: Track[], changes?: Details) {
+  edit(tracks: Track[], changes?: Details | { script: string }) {
+    if (changes && 'script' in changes && typeof changes.script !== 'string') throw new Error('Invalid script.')
     validateTimeline({ ...this.project, ...changes, tracks })
     return this.commit({ ...changes, tracks })
   }
@@ -162,7 +164,7 @@ export class Session {
     const to = direction === 'undo' ? this.redo : this.undo
     const next = from.at(-1)
     if (next) {
-      await this.commit(next, to)
+      await this.commit({ ...next, script: next.script }, to)
       from.pop()
     }
   }

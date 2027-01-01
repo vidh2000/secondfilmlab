@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { Details, Progress, Settings, Track, Workspace } from '../project'
+import type { ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace } from '../project'
+
+function listen<T>(channel: string, callback: (data: T) => void) {
+  const listener = (_: Electron.IpcRendererEvent, data: T) => callback(data)
+  ipcRenderer.on(channel, listener)
+  return () => { ipcRenderer.removeListener(channel, listener) }
+}
 
 const api = {
   settings: (): Promise<Settings> => ipcRenderer.invoke('settings'),
@@ -7,7 +13,12 @@ const api = {
   create: (details: Details): Promise<Workspace> => ipcRenderer.invoke('create', details),
   open: (index?: number): Promise<Workspace | undefined> => ipcRenderer.invoke('open', index),
   save: (details?: Details): Promise<Workspace> => ipcRenderer.invoke('save', details),
-  edit: (tracks: Track[]): Promise<void> => ipcRenderer.invoke('edit', tracks),
+  edit: (tracks: Track[], script?: string): Promise<void> => ipcRenderer.invoke('edit', tracks, script),
+  connect: (fresh: boolean): Promise<ChatSession> => ipcRenderer.invoke('connect', fresh),
+  chat: (request: ChatRequest): Promise<ChatResult> => ipcRenderer.invoke('chat', request),
+  onChat: (callback: (event: ChatEvent) => void) => listen('chat-event', callback),
+  cancelChat: () => ipcRenderer.send('chat-cancel'),
+  disconnect: () => ipcRenderer.send('disconnect'),
   exportFilm: (): Promise<string | undefined> => ipcRenderer.invoke('export'),
   showExport: (): Promise<void> => ipcRenderer.invoke('show-export'),
   history: (direction: 'undo' | 'redo'): Promise<Workspace> => ipcRenderer.invoke('history', direction),
@@ -15,11 +26,7 @@ const api = {
   preview: (id: string): Promise<void> => ipcRenderer.invoke('preview', id),
   importMedia: (files?: File[]): Promise<{ workspace: Workspace; errors: string[] }> =>
     ipcRenderer.invoke('import', files?.map(file => webUtils.getPathForFile(file))),
-  onProgress: (callback: (progress: Progress) => void) => {
-    const listener = (_: Electron.IpcRendererEvent, data: Progress) => callback(data)
-    ipcRenderer.on('progress', listener)
-    return () => { ipcRenderer.removeListener('progress', listener) }
-  },
+  onProgress: (callback: (progress: Progress) => void) => listen('progress', callback),
   cancel: () => ipcRenderer.send('cancel'),
 }
 

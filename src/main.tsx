@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Check, Download, FolderOpen, Redo2, Save, Settings2, Undo2, X } from 'lucide-react'
-import type { Progress, Settings, Track, Workspace } from '../project'
+import type { ChatRequest, Progress, Settings, Track, Workspace } from '../project'
 import type { API } from '../electron/preload'
 import { ProjectForm, Projects } from './ProjectForm'
 import './style.css'
@@ -63,17 +63,25 @@ function App() {
   }
 
   // Update the player immediately. Serialize autosaves with explicit actions and history.
-  function edit(tracks: Track[]) {
+  function edit(tracks: Track[], script?: string) {
     if (!project || !workspace || busy) return
-    setWorkspace({ ...workspace, project: { ...project, tracks }, canUndo: true, canRedo: false })
+    setWorkspace({ ...workspace, project: { ...project, tracks, script: script ?? project.script }, canUndo: true, canRedo: false })
     pending.current = pending.current.then(async () => {
       try {
-        await lab.edit(tracks)
+        await lab.edit(tracks, script)
       } catch (error) {
         setMessage('Autosave failed. ' + (error as Error).message)
         setWorkspace(current => current?.project.tracks === tracks ? workspace : current)
       }
     })
+  }
+
+  async function ask(request: ChatRequest) {
+    await pending.current
+    const result = await lab.chat(request)
+    const next = result.workspace
+    if (next) setWorkspace(current => current?.project.id === next.project.id ? next : current)
+    return result
   }
 
   function save() {
@@ -156,7 +164,7 @@ function App() {
             onClick={() => run(async () => setOutput(await lab.exportFilm() ?? ''))}><Download />Export MP4</button>
         </nav>
         <Suspense fallback={<div className="empty">Opening editor…</div>}>
-          <Editor key={project.id} workspace={workspace} edit={edit} busy={busy} report={setMessage}
+          <Editor key={project.id} workspace={workspace} edit={edit} ask={ask} busy={busy} report={setMessage}
             importMedia={() => importMedia()} preview={(id, ready) => run(async () => {
               await lab.preview(id)
               ready()

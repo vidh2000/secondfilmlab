@@ -11,6 +11,7 @@
     "dev": "npm run build && npm start"
   },
   "dependencies": {
+    "@openai/codex": "0.180.0",
     "@remotion/player": "4.0.553",
     "@remotion/renderer": "4.0.553",
     "lucide-react": "1.98.0",

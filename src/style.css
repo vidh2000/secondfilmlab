@@ -207,11 +207,15 @@ aside button { flex: none }
 .position { position: absolute; inset: 0; cursor: move }
 .transport { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap }
 .transport span, .ruler { font: 12px Consolas, monospace; color: #c0c4cd }
-.inspector { display: flex; flex-direction: column; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel) }
+.sidebar, .chat, .inspector { display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+.sidebar { border-left: 1px solid var(--line); background: var(--panel) }
+.sidebar > .switch { margin: 10px 12px 0 }
+.sidebar > .switch button { flex: 1 }
+.inspector { overflow-y: auto; flex: 1 }
 .inspector > * { flex-shrink: 0 }
 .inspector h2 { padding-top: 9px; border-top: 1px solid var(--line) }
 .inspector .switch button, .field { flex: 1 }
-.inspector textarea {
+.sidebar textarea {
   resize: vertical; padding: 9px; font: inherit; background: #131416; border: 1px solid var(--line);
   border-radius: 6px; color: white; min-height: 70px; user-select: text;
 }
@@ -221,6 +225,24 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; padding: 0; he
 .field input[type=number] { width: 74px; height: 29px; padding: 0 5px; font-variant-numeric: tabular-nums }
 .inspector input[type=color] { width: 37px; height: 30px; padding: 3px }
 .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+
+.workspace.chatting { grid-template-columns: clamp(246px, 22vw, 380px) 1fr clamp(305px, 29vw, 500px) }
+.sidebar .script { margin: 12px; flex: 1; line-height: 1.5; resize: none }
+.chat { flex: 1; padding: 12px; gap: 8px }
+.chat[hidden] { display: none }
+.chat select, .conversation { flex: 1 }
+.chat > .row { gap: 5px }
+.reasoning, .conversation .summary { font-size: 12px; color: var(--muted) }
+.reasoning input { flex: 1; margin: 0 }
+.reasoning output { min-width: 60px; text-align: right; color: var(--accent); text-transform: capitalize }
+.conversation { overflow-y: auto; user-select: text; font-size: 13px; line-height: 1.5; padding-right: 6px }
+.conversation p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 15px; color: #d0d2d9 }
+.conversation strong, .conversation small { color: var(--accent); font-size: 12px }
+.conversation .user strong { color: var(--muted) }
+.conversation .chat-error { color: #ffada3 }
+.composer { position: relative }
+.composer textarea { display: block; width: 100%; padding-right: 49px; max-height: 20vh }
+.composer button { position: absolute; bottom: 9px; right: 9px }
 
 /* Timeline. Track labels and the ruler stay visible while scrolling. */
 .timeline { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: #191a1e }

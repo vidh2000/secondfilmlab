@@ -4,7 +4,8 @@ import { lstat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Asset, Details, Progress, Settings, Track } from '../project'
+import type { Asset, ChatRequest, ChatResult, Details, Progress, Settings, Track } from '../project'
+import { Codex } from './codex'
 import { lengthFrames } from '../timeline'
 import { extensions, importFile, makePreview, poster, previewPath } from './media'
 import { readSettings, Session, writeJson } from './projects'
@@ -93,6 +94,16 @@ async function importMedia(window: BrowserWindow, paths?: string[]) {
 async function setup(window: BrowserWindow) {
   const file = join(app.getPath('userData'), 'settings.json')
   let settings = await readSettings(file, join(app.getPath('home'), 'Documents', 'secondfilmlab-projects'))
+  let codex: Codex | undefined
+  let chatting = false
+
+  function disconnect() {
+    codex?.close()
+    codex = undefined
+  }
+  window.on('closed', disconnect)
+  window.webContents.on('render-process-gone', disconnect)
+  window.webContents.on('did-start-loading', disconnect)
 
   async function update(next: Settings) {
     await writeJson(file, next)
@@ -104,6 +115,7 @@ async function setup(window: BrowserWindow) {
     const { directory, project: { title, format } } = session
     const recent = settings.recent.filter(item => item.directory !== directory)
     await update({ ...settings, recent: [{ directory, title, format }, ...recent].slice(0, 12) })
+    if (active !== session) disconnect()
     active = session
     return session.state()
   }
@@ -139,7 +151,51 @@ async function setup(window: BrowserWindow) {
     await current().save(input)
     return remember(current())
   })
-  handle('edit', (tracks: Track[]) => current().edit(tracks))
+  handle('edit', (tracks: Track[], script?: string) =>
+    current().edit(tracks, script === undefined ? undefined : { script }))
+
+  // Chat may take a while. Keep the editor usable and reserve the writer only
+  // for committing the finished turn, provided the original snapshot still matches.
+  ipcMain.handle('connect', async (event, fresh: boolean) => {
+    if (event.senderFrame !== window.webContents.mainFrame || chatting) throw new Error('Cannot connect now.')
+    disconnect()
+    const directory = join(app.getPath('userData'), 'codex', current().project.id)
+    const client = new Codex(directory, data => window.webContents.send('chat-event', data))
+    codex = client
+    try {
+      return await client.connect(fresh)
+    } catch (error) {
+      if (codex === client) disconnect()
+      throw error
+    }
+  })
+  ipcMain.handle('chat', async (event, request: ChatRequest): Promise<ChatResult> => {
+    if (event.senderFrame !== window.webContents.mainFrame || !codex) throw new Error('Reconnect to Codex.')
+    if (chatting || busy) throw new Error('Wait for the current operation to finish.')
+    const client = codex
+    const session = current()
+    const before = session.state()
+    chatting = true
+    try {
+      const { text, draft } = await client.ask(before, request)
+      if (draft.project === before.project) return { text }
+      if (busy || codex !== client || session !== active || session.project !== before.project) {
+        throw new Error('Project changed during the turn. No Codex edits saved. Ask again on the current timeline.')
+      }
+      busy = true
+      try {
+        const { tracks, script } = draft.project
+        await session.edit(tracks, script === undefined ? undefined : { script })
+        return { text, workspace: session.state(), clipId: draft.clipId }
+      } finally {
+        busy = false
+      }
+    } finally {
+      chatting = false
+    }
+  })
+  ipcMain.on('chat-cancel', () => codex?.cancel())
+  ipcMain.on('disconnect', disconnect)
   let lastExport: string | undefined
   handle('export', async () => {
     const { directory, project } = current()

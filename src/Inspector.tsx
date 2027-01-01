@@ -1,14 +1,7 @@
 import { useState } from 'react'
 import { MousePointer2, RotateCcw } from 'lucide-react'
 import type { Asset, Clip, Grade } from '../project'
-import { original, sourceFrames } from '../timeline'
-
-const presets: Record<string, Grade> = {
-  Original: original,
-  Natural: { ...original, exposure: 8, contrast: 5, saturation: 6, shadows: 6, highlights: -5 },
-  Cinematic: { ...original, contrast: 15, saturation: -13, warmth: -6, shadows: 8, highlights: -12 },
-  Warm: { ...original, warmth: 20, saturation: 5, exposure: 4 },
-}
+import { original, presets, sourceFrames } from '../timeline'
 
 type Props = {
   clip?: Clip

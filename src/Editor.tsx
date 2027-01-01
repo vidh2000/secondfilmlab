@@ -1,23 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Player, type PlayerRef } from '@remotion/player'
 import { Maximize, Pause, Play, StepBack, StepForward } from 'lucide-react'
-import type { Asset, Clip, Track, Workspace } from '../project'
+import type { Asset, ChatRequest, ChatResult, Clip, Track, Workspace } from '../project'
 import { end, fits, lengthFrames, newClip, place, remove, sourceFrames, split } from '../timeline'
 import { Film } from '../video/Film'
 import { Library, Media } from './Library'
 import { Inspector } from './Inspector'
+import { Chat } from './Chat'
 import { drag, timecode, Timeline } from './Timeline'
 
 type Props = {
   workspace: Workspace
   busy: boolean
-  edit: (tracks: Track[]) => void
+  edit: (tracks: Track[], script?: string) => void
+  ask: (request: ChatRequest) => Promise<ChatResult>
   report: (message: string) => void
   importMedia: () => void
   preview: (id: string, ready: () => void) => void
 }
 
-export function Editor({ workspace, busy, edit, report, importMedia, preview }: Props) {
+export function Editor({ workspace, busy, edit, ask, report, importMedia, preview }: Props) {
   const { project, missing } = workspace
   const { format, assets } = project
   const { width, height, fps } = format
@@ -32,6 +34,7 @@ export function Editor({ workspace, busy, edit, report, importMedia, preview }: 
   const [bypass, setBypass] = useState<string>()
   const [revision, setRevision] = useState(0)
   const [zoom, setZoom] = useState(1)
+  const [panel, setPanel] = useState('Clip')
   const clipboard = useRef<Clip>(undefined)
   const tracks = draft ?? project.tracks
   const row = tracks.find(t => t.clips.some(c => c.id === clipId))
@@ -96,6 +99,21 @@ export function Editor({ workspace, busy, edit, report, importMedia, preview }: 
     setClipId(c.id)
     const now = player.current!.getCurrentFrame()
     if (now < c.start || now >= end(c)) seek(c.start)
+  }
+
+  async function chat(text: string, model: string, effort?: string) {
+    const result = await ask({ text, model, effort, clipId: clip?.id, frame: player.current!.getCurrentFrame() })
+    if (result.workspace) {
+      setBypass(undefined)
+      setSource(false)
+      const changed = result.workspace.project.tracks.flatMap(t => t.clips).find(c => c.id === result.clipId)
+      if (changed) {
+        setClipId(changed.id)
+        player.current?.pause()
+        requestAnimationFrame(() => player.current?.seekTo(changed.start))
+      }
+    }
+    return result
   }
 
   function add(c: Clip, target: Track) {
@@ -181,7 +199,7 @@ export function Editor({ workspace, busy, edit, report, importMedia, preview }: 
 
   const visible = clip && frame >= clip.start && frame < end(clip) && asset?.kind !== 'audio' && !row?.hidden
   return <main ref={editor} className="editor">
-    <div className="workspace">
+    <div className={'workspace' + (panel === 'Codex' ? ' chatting' : '')}>
       <Library workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
         importMedia={importMedia} insert={insert} />
       <section className="monitor">
@@ -230,8 +248,21 @@ export function Editor({ workspace, busy, edit, report, importMedia, preview }: 
           <button className="plain" title="Full screen" onClick={() => player.current?.requestFullscreen()}><Maximize /></button>
         </div>}
       </section>
-      <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update}
-        bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />
+      <section className="sidebar">
+        <div className="switch">
+          {['Clip', 'Script', 'Codex'].map(name => <button key={name} aria-pressed={panel === name}
+            onClick={() => { setBypass(undefined); setPanel(name) }}>{name}</button>)}
+        </div>
+        {panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update}
+          bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />}
+        {panel === 'Script' && <textarea key={project.script} className="script"
+          aria-label="Draft script" placeholder="Write your draft script here…" defaultValue={project.script}
+          onBlur={e => {
+            const text = e.target.value
+            if (text !== (project.script ?? '')) edit(tracks, text)
+          }} />}
+        <Chat visible={panel === 'Codex'} send={chat} />
+      </section>
     </div>
     <Timeline tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
       insert={insert} edit={edit} preview={setDraft} split={cut} duplicate={duplicate} remove={discard} />

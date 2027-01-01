@@ -75,7 +75,14 @@ export type Project = Details & {
   updated: string
   assets: Asset[]
   tracks: Track[]
+  script?: string
 }
+
+export type ChatMessage = { role: 'user' | 'codex'; text: string }
+export type ChatSession = { models: string[]; efforts: Record<string, string[]>; plan: string; messages: ChatMessage[] }
+export type ChatEvent = { delta: string } | { stage: string } | { summary: string }
+export type ChatRequest = { text: string; frame: number; clipId?: string; model: string; effort?: string }
+export type ChatResult = { text: string; workspace?: Workspace; clipId?: string }
 
 export type Recent = Details & { directory: string }
 export type Settings = { root: string; recent: Recent[] }
