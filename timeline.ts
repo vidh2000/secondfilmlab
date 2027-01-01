@@ -1,4 +1,20 @@
-import type { Asset, Clip, Grade, Project, Track } from './project'
+import type { Asset, Clip, Crop, Grade, Project, Track } from './project'
+
+export function checkCrop(c: Crop) {
+  if (![c.left, c.top, c.width, c.height].every(Number.isFinite) || c.left < 0 || c.top < 0
+    || c.width < 1 || c.height < 1 || c.left + c.width > 100 || c.top + c.height > 100) {
+    throw new Error('Crop must fit inside the source in percentages.')
+  }
+}
+
+export const animations = ['none', 'fade', 'pop', 'slide', 'reveal', 'emphasis']
+export const shapes = ['text', 'card', 'bar', 'counter', 'arrow', 'highlight', 'outline']
+
+export function replaceVisual(clip: Clip, asset: Asset, fps: number): Clip {
+  if (asset.kind === 'audio' || clip.title) throw new Error('Choose a video or image clip.')
+  return { ...clip, assetId: asset.id, offset: 0, duration: Math.min(clip.duration, sourceFrames(asset, fps)),
+    crop: undefined, grade: undefined, volume: 0, automatic: false }
+}
 
 export const original: Grade = {
   exposure: 0, contrast: 0, saturation: 0, warmth: 0, shadows: 0, highlights: 0, intensity: 100,
@@ -89,6 +105,6 @@ export function retime(project: Project, fps: number) {
     const duration = Math.max(1, convert(end(c)) - start)
     const asset = project.assets.find(a => a.id === c.assetId)
     const offset = Math.min(convert(c.offset), sourceFrames(asset, fps) - duration)
-    return { ...c, start, duration, offset, fadeIn: convert(c.fadeIn), fadeOut: convert(c.fadeOut) }
+    return { ...c, start, duration, offset, enter: c.enter && convert(c.enter), fadeIn: convert(c.fadeIn), fadeOut: convert(c.fadeOut) }
   }) }))
 }

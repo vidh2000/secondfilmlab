@@ -2,7 +2,8 @@ import { execFile, spawn } from 'node:child_process'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Analysis, Asset, AutoRequest, Progress, Scene, Workspace } from '../project'
+import type { Analysis, Asset, AutoRequest, Clip, Progress, Scene, Workspace } from '../project'
+import { end } from '../timeline'
 import { Codex } from './codex'
 import { cutProject, targets } from './cuts'
 
@@ -80,7 +81,7 @@ async function interpret(workspace: Workspace, request: AutoRequest, analyses: A
   const count = Math.min(24, frames.length)
   const selected = Array.from({ length: count }, (_, i) => frames[Math.round(i * (frames.length - 1) / Math.max(1, count - 1))])
   const progress = (stage: string) => report({ stage, name: count + ' frames', index: 0, total: 0 })
-  const client = new Codex(directory, e => { if ('stage' in e) progress('Codex · ' + e.stage) })
+  const client = new Codex(directory, e => { if ('stage' in e) progress('Codex · ' + e.stage) }, 'analyse')
   const stop = () => client.close()
   signal.addEventListener('abort', stop, { once: true })
   try {
@@ -187,7 +188,64 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
     }
   }
   signal.throwIfAborted()
-  const tracks = request.analyseOnly ? project.tracks : cutProject(project, request, analyses, edits)
+  const retained: Clip[] = []
+  const tracks = request.analyseOnly ? project.tracks : cutProject(project, request, analyses, edits, retained)
   const untouched = previous.filter(a => !files.some(f => f.id === a.assetId))
-  return { tracks, auto: { analyses: [...analyses, ...untouched], summary, edits } }
+  const auto = { analyses: [...analyses, ...untouched], summary, edits }
+  const allowed = (kind: string) => !!({ image: options.photos, video: options.footage, page: options.screenshots,
+    url: options.screenshots, heading: options.headings, graphic: options.graphics } as Record<string, boolean>)[kind]
+  const types = ['image', 'video', 'page', 'heading', 'graphic'].filter(allowed)
+  const base = { tracks, assets: project.assets, auto }
+  if (!options.codex || !retained.length || !types.length) return base
+
+  // Build the visual pass against the finished speech edit. Preserve manual layers.
+  const intervals = retained.map(c => {
+    const analysis = analyses.find(a => a.assetId === c.assetId)!
+    const fps = project.format.fps
+    const scenes = analysis.scenes.filter(s => s.end * fps > c.offset && s.start * fps < c.offset + c.duration)
+    const clearance = scenes.map(s => s.manualTop ?? s.safeTop).filter(n => n != null)
+    return { start: c.start, end: end(c), topPercent: clearance.length ? Math.min(...clearance) : undefined }
+  })
+  const layers = tracks.map(t => ({ ...t, clips: t.clips.filter(c => !c.automatic ||
+    !intervals.some(r => r.start <= c.start && c.start < r.end)) }))
+  const working = { ...workspace, project: { ...project, tracks: layers, auto } }
+  const client = new Codex(directory, event => {
+    if ('stage' in event) report({ stage: 'Visuals · ' + event.stage, index: 0, total: 0, name: '' })
+  }, 'overlay')
+  const stop = () => client.close()
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    report({ stage: 'Planning visual layers', index: 0, total: 0, name: '' })
+    const session = await client.connect(false, true)
+    const model = request.model || session.models[0]
+    const effort = request.effort ?? (session.efforts[model]?.includes('high') ? 'high' : session.efforts[model]?.[0])
+    const text = `Perform the visual pass now. Read project, then use edit_project to add only relevant overlays.
+Style ${options.style}, pace ${options.intensity}. Allowed: ${types.join(', ')}. Transitions: ${options.transitions}.
+Creative direction: ${options.brief || 'Explain the key concepts visually. Keep the framing clean.'}
+Use retainedWords [start,end,text] in timeline frames, or the actual scene descriptions for silent video.
+Read relevant research passages. Prefer permitted paper figures and actual images. Inspect search results,
+acquire relevant material, reuse available assets, or compose an original accurate diagram. Avoid filler.
+Use addMedia or addText only. Specify start, duration, x, y, scale (box width %), height (%) for every element.
+Choose animation and stagger reveals. Build montages with sequential clips. Use topPercent as the upper
+safe band. Fit above the face and avoid captions. If no space, use a deliberate full-screen cutaway or skip.
+Respect existing layers and scope. Work across the whole selection. Report unresolved visuals briefly.
+Allowed frame intervals (end exclusive): ${JSON.stringify(intervals)}`
+    const result = await client.ask(working, { text, model, effort, frame: intervals[0].start }, undefined,
+      { clips: retained, allowed, transitions: options.transitions })
+    const edited = result.draft.project
+    edits.push(result.text || 'Visual pass complete.')
+    if (!result.draft.clipId) {
+      auto.summary += ' No new visual layers added. See cut notes.'
+      return base
+    }
+    auto.summary += ' Visual layers added. See cut notes.'
+    return { tracks: edited.tracks, assets: edited.assets, auto }
+  } catch (error) {
+    signal.throwIfAborted()
+    auto.summary += ' Visual pass incomplete. ' + (error as Error).message
+    return base
+  } finally {
+    signal.removeEventListener('abort', stop)
+    client.close()
+  }
 }

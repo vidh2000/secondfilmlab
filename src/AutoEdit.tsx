@@ -8,6 +8,7 @@ import './auto.css'
 const initial: AutoOptions = {
   intensity: 'Balanced', style: 'Talking head', brief: '', model: 'small', device: 'auto', language: '',
   transcribe: true, pauses: true, retakes: true, scenes: true, captions: true, punch: true, colour: true, codex: true,
+  photos: true, screenshots: true, footage: true, graphics: true, headings: true, transitions: true,
 }
 
 type Props = {
@@ -30,7 +31,7 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
   const fps = project.format.fps
   const update = (patch: Partial<AutoOptions>) => set(old => ({ ...old, ...patch }))
 
-  function toggle(key: 'transcribe' | 'pauses' | 'retakes' | 'scenes' | 'captions' | 'punch' | 'colour' | 'codex',
+  function toggle(key: Exclude<keyof AutoOptions, 'intensity' | 'style' | 'model' | 'device' | 'language' | 'brief'>,
     label: string, requiresSpeech = false) {
     const disabled = requiresSpeech && !options.transcribe
     return <label><input type="checkbox" checked={!disabled && options[key]} disabled={disabled}
@@ -83,12 +84,20 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
         {toggle('captions', 'Captions (2–3 words)', true)}
         {toggle('punch', 'Camera punch-ins')}
         {toggle('colour', 'Correct colour & lighting')}
-        {toggle('codex', 'Use Codex for scene selection')}
+        {toggle('codex', 'Codex scenes & visuals')}
       </div>
       {options.codex && <>
-        <input placeholder="Scene selection and punch-in instructions (optional)" value={options.brief} onChange={e => update({ brief: e.target.value })} />
-        <p>Share up to 24 sampled frames, scene notes and matching speech with {model || 'your default Codex model'}.
-          If unavailable, use local measurements.</p>
+        <div className="checks">
+          {toggle('photos', 'Photos & images')}
+          {toggle('screenshots', 'Screenshots & figures')}
+          {toggle('footage', 'Silent video overlays')}
+          {toggle('graphics', 'Diagrams & charts')}
+          {toggle('headings', 'Headlines & text')}
+          {toggle('transitions', 'Entrance animations')}
+        </div>
+        <input placeholder="Creative brief, e.g. show more images when I mention Mars" value={options.brief} onChange={e => update({ brief: e.target.value })} />
+        <p>Share up to 24 frames, transcript, source material and timeline with {model || 'your default Codex model'}.
+          Visuals can use public searches. Authorise attached figures in Research. Turn Codex off for local cuts only.</p>
       </>}
       <details>
         <summary>Transcription & analysis settings</summary>

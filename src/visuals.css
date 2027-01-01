@@ -1,0 +1,26 @@
+dialog.visuals { width: min(900px,94vw); max-height: 90vh; overflow: auto; color: inherit; padding: 22px }
+.visuals[open], .results section { display: flex; flex-direction: column; gap: 12px }
+.visuals > *, .results section > * { flex-shrink: 0 }
+.visuals .row { margin: 0; flex-wrap: nowrap }
+.visuals h1, .visuals input[type=search], .visuals .row small { flex: 1 }
+.visuals input[type=number] { width: 65px }
+.visuals input[type=checkbox] { width: auto; height: auto; accent-color: var(--accent) }
+.visuals label, .visuals p { font-size: 13px }
+.visuals .results { display: grid; grid-template-columns: 32% 1fr; gap: 18px; align-items: start }
+.results section { min-width: 0; overflow-wrap: anywhere }
+.visuals video { max-width: 100%; max-height: 40vh; background: black }
+.candidates, .designs { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill,minmax(112px,1fr)); max-height: 58vh; overflow: auto }
+.visuals .candidates button { flex-direction: column; height: auto; padding: 6px; align-items: stretch; overflow: hidden }
+.candidates img { width: 100%; height: 88px; object-fit: contain; background: #111 }
+.candidates small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.visuals .designs button { height: 64px }
+.cropPreview { align-self: center; position: relative; max-width: 100%; overflow: hidden }
+.cropPreview img { display: block; max-width: 100%; max-height: 41vh; cursor: crosshair; touch-action: none }
+.cropPreview i { position: absolute; pointer-events: none; outline: 2px solid var(--accent); box-shadow: 0 0 0 900px #0009 }
+.attribution { overflow: auto; max-height: 78px; overflow-wrap: anywhere; white-space: normal }
+.attribution small { white-space: normal }
+.editor .attribution button { padding: 0 6px; height: 24px; display: inline-flex }
+.visuals button:disabled { cursor: default }
+.inspector .row select { min-width: 0; flex: 1 }
+.brief label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; font-size: 12px }
+.brief label input[type=checkbox] { flex: none; width: 16px; height: 16px; accent-color: var(--accent) }

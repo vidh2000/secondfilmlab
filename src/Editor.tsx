@@ -6,6 +6,7 @@ import { AnalysisPanel, AutoEdit } from './AutoEdit'
 import { end, fits, lengthFrames, newClip, place, remove, sourceFrames, split } from '../timeline'
 import { Film } from '../video/Film'
 import { Library, Media } from './Library'
+import { Visuals } from './Visuals'
 import { Inspector } from './Inspector'
 import { Chat, type Generate } from './Chat'
 import { Write } from './Write'
@@ -158,7 +159,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
 
   function update(change: Partial<Clip>, temporary = false) {
     if (!clip || !row) return
-    const next = { ...clip, ...change }
+    const next = { ...clip, ...change, automatic: false }
     if (!fits(row, next)) return report('That edit overlaps another clip. Move it to a separate track.')
     setBypass(undefined)
     const result = place(tracks, row.id, next)
@@ -234,7 +235,22 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
         edit={(script, writing) => edit(project.tracks, script, writing)}
         generate={(text, passage) => generate.current?.(text, passage)} />}
       <Library workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
-        importMedia={importMedia} insert={insert} />
+        importMedia={importMedia} insert={insert}>
+        <Visuals project={project} model={model.model} local={importMedia}
+          pause={() => { player.current!.pause(); return player.current!.getCurrentFrame() }}
+          add={clips => {
+            const dest = tracks.find(t => t.name === (clips[0].title ? 'Titles' : 'Overlay'))!
+            edit(clips.reduce((rows, c) => place(rows, dest.id, c), tracks))
+            setPanel('Clip')
+            select(clips[0])
+          }}
+          imported={(next, asset, clip) => load(async () => {
+            setMediaId(asset.id)
+            if (clip) { setPanel('Clip'); select(clip) }
+            else setSource(true)
+            return next
+          })} />
+      </Library>
       <section className="monitor">
         <div className="row">
           <div className="switch">
@@ -287,7 +303,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
             onClick={() => { setBypass(undefined); setPanel(name) }}>{name}</button>)}
         </div>}
         {!writing && panel === 'Analysis' && <AnalysisPanel project={project} seek={seek} load={load} />}
-        {!writing && panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update} applyCaptionStyle={applyCaptionStyle}
+        {!writing && panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} assets={assets.filter(a => !missing.includes(a.id))} fps={fps} update={update} applyCaptionStyle={applyCaptionStyle}
           bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />}
         {!writing && panel === 'Script' && <textarea key={project.script} className="script"
           aria-label="Draft script" placeholder="Write your draft script here…" defaultValue={project.script}

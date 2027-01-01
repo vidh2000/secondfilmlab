@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AudioLines, Film, Image, Import, Search, Upload, FileWarning, Plus } from 'lucide-react'
 import type { Asset, Workspace } from '../project'
+import { Attribution } from './Visuals'
 
 const types = { video: Film, audio: AudioLines, image: Image }
 
@@ -49,13 +50,15 @@ export function Media({ asset, missing, preview }: { asset: Asset; missing: bool
     <div className="metadata">
       <strong title={asset.name} className="truncate">{asset.name}</strong>
       <small>{info.join('   ·   ')}</small>
+      {asset.credit && <Attribution credit={asset.credit} />}
       {!failed && !missing && asset.kind === 'video' &&
         <button onClick={rebuild} title="Create a smaller local copy with frequent keyframes for scrubbing">Build fast preview</button>}
     </div>
   </>
 }
 
-export function Library({ workspace, selected, select, importMedia, insert }: {
+export function Library({ workspace, selected, select, importMedia, insert, children }: {
+  children: React.ReactNode
   workspace: Workspace; selected?: string; select: (id: string) => void; importMedia: () => void
   insert: (asset: Asset, append: boolean) => void
 }) {
@@ -63,12 +66,13 @@ export function Library({ workspace, selected, select, importMedia, insert }: {
   const [filter, setFilter] = useState('all')
   const { project: { assets }, missing } = workspace
   const matches = assets.filter(asset => (filter === 'all' || asset.kind === filter)
-    && asset.name.toLowerCase().includes(query.trim().toLowerCase()))
+    && [asset.name, asset.credit?.source, asset.credit?.author, asset.credit?.url].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const current = assets.find(a => a.id === selected) ?? assets[0]
   return <section className="library">
       <div className="row">
         <h2>Media library<span className="count">{assets.length}</span></h2>
         <button className="primary" onClick={importMedia} title="Ctrl+I"><Import />Import media</button>
+        {children}
       </div>
       {assets.length > 0 ? <>
         <div className="tools">

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { Asset, Candidate, Clip, Crop, VisualQuery } from '../project'
 import type { AutoRequest, ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace, Writing } from '../project'
 
 function listen<T>(channel: string, callback: (data: T) => void) {
@@ -8,6 +9,12 @@ function listen<T>(channel: string, callback: (data: T) => void) {
 }
 
 const api = {
+  searchVisuals: (query: VisualQuery): Promise<Candidate[]> => ipcRenderer.invoke('visual-search', query),
+  previewVisual: (id: string): Promise<void> => ipcRenderer.invoke('visual-preview', id),
+  importVisual: (id: string, crop: Crop | undefined, permission: boolean, frame?: number):
+    Promise<{ workspace: Workspace; asset: Asset; clip?: Clip }> => ipcRenderer.invoke('visual-import', id, crop, permission, frame),
+  openLink: (url: string): Promise<void> => ipcRenderer.invoke('visual-link', url),
+  closeVisuals: (): Promise<void> => ipcRenderer.invoke('visual-close'),
   settings: (): Promise<Settings> => ipcRenderer.invoke('settings'),
   chooseRoot: (): Promise<Settings> => ipcRenderer.invoke('choose-root'),
   create: (details: Details): Promise<Workspace> => ipcRenderer.invoke('create', details),

@@ -43,7 +43,7 @@ type Stream = {
   tags?: { rotate?: string }
 }
 
-async function inspect(file: string, signal: AbortSignal) {
+export async function inspect(file: string, signal: AbortSignal) {
   // Chromium's variable-rate WebM may report the 1000 Hz time base as its frame rate.
   const count = extname(file) === '.webm' ? ['-count_packets'] : []
   const json = await run('ffprobe', [...count, '-show_streams', '-show_format', '-of', 'json', file], signal)
@@ -73,6 +73,19 @@ async function inspect(file: string, signal: AbortSignal) {
 
 export function poster(directory: string, id: string) {
   return join(directory, 'cache', id + '.png')
+}
+
+// Accept only silent online video. Normalise Ogg/Theora and WebM for the player.
+export async function silentVideo(file: string, signal: AbortSignal) {
+  const info = await inspect(file, signal)
+  if (info.kind !== 'video' || info.audioCodec) throw new Error('Online clips must contain video and no audio track.')
+  if (info.duration! > 180) throw new Error('Choose a clip under three minutes.')
+  if (info.videoCodec === 'h264' && file.endsWith('.mp4')) return file
+  const target = file + '.mp4'
+  await run('ffmpeg', ['-nostdin', '-i', file, '-an', '-vf',
+    "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', target], signal)
+  return target
 }
 
 export function previewPath(directory: string, asset: Asset) {

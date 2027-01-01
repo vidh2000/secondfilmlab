@@ -4,7 +4,31 @@ export type Format = {
   fps: 25 | 30
 }
 
+export type Crop = { left: number; top: number; width: number; height: number }
+export type Credit = {
+  source: string
+  url?: string
+  author?: string
+  licence: string
+  licenceUrl?: string
+  page?: number
+  crop?: Crop
+}
+export type VisualQuery = {
+  kind: 'image' | 'video' | 'page' | 'url' | 'generate'
+  query: string
+  page?: number
+  model?: string
+}
+export type Candidate = Credit & {
+  id: string
+  name: string
+  preview: string
+  video?: boolean
+  needsPermission?: boolean
+}
 export type Asset = {
+  credit?: Credit
   id: string
   name: string
   path: string
@@ -32,6 +56,14 @@ export type Grade = {
 }
 
 export type Clip = {
+  height?: number
+  animation?: 'none' | 'fade' | 'slide' | 'pop' | 'reveal' | 'emphasis'
+  enter?: number
+  shape?: 'text' | 'card' | 'bar' | 'arrow' | 'counter' | 'highlight' | 'outline'
+  accent?: string
+  value?: number
+  crop?: Crop
+  automatic?: boolean
   id: string
   assetId?: string
   captionOf?: string
@@ -71,6 +103,7 @@ export type Track = {
 }
 
 export type Source = {
+  permitted?: boolean
   id: string
   title: string
   url?: string
@@ -123,6 +156,12 @@ export type AutoOptions = {
   punch: boolean
   colour: boolean
   codex: boolean
+  headings: boolean
+  photos: boolean
+  screenshots: boolean
+  footage: boolean
+  graphics: boolean
+  transitions: boolean
 }
 export type AutoRequest = {
   options: AutoOptions

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, Magnet, Plus, Scissors, Trash2, Type, X } from 'lucide-react'
 import type { Asset, Clip, Track } from '../project'
-import { end, fits, lengthFrames, place, sourceFrames, track, trim } from '../timeline'
+import { end, fits, lengthFrames, place, replaceVisual, sourceFrames, track, trim } from '../timeline'
 
 export function timecode(frame: number, fps: number) {
   const seconds = Math.floor(frame / fps)
@@ -92,7 +92,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
         : edge === 'right' ? trim(clip, 'right', end(clip) + delta, limit)
         : { ...clip, start: Math.max(0, clip.start + delta) }
       if (!fits(dest, updated)) return
-      next = place(tracks, dest.id, updated)
+      next = place(tracks, dest.id, { ...updated, automatic: false })
       preview(next)
     }, cancel => {
       preview()
@@ -149,12 +149,19 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
               }}>
               {row.clips.map(c => {
                 const asset = assets.find(a => a.id === c.assetId)
-                const label = asset?.name ?? c.title?.text
+                const label = asset?.name || c.title?.text || c.shape
                 const waveform = asset?.kind === 'audio'
                 return <button className={'clip ' + (c.captionOf ? 'subtitle' : asset?.kind ?? 'text')} key={c.id}
                   aria-pressed={c.id === selected?.id} title={label + ' · ' + c.duration + ' frames'}
                   style={{ left: c.start * unit, width: c.duration * unit }}
-                  onPointerDown={e => startDrag(e, row, c, asset)}>
+                  onPointerDown={e => startDrag(e, row, c, asset)}
+                  onDrop={e => {
+                    const item = assets.find(a => a.id === e.dataTransfer.getData('application/x-lab'))
+                    if (e.shiftKey && asset && asset.kind !== 'audio' && item && item.kind !== 'audio') {
+                      e.stopPropagation()
+                      edit(place(tracks, row.id, replaceVisual(c, item, fps)))
+                    }
+                  }}>
                   {asset && <img alt="" draggable={false} style={waveform ? {
                     width: sourceFrames(asset, fps) * unit, left: -c.offset * unit,
                   } : undefined} src={(asset.kind === 'image' ? 'lab://media/' : 'lab://poster/') + asset.id} />}

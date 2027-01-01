@@ -99,6 +99,9 @@ export function Write({ project, start, attach, record, edit, generate }: Props)
             {source.url && <p>{source.url}</p>}
             <pre>{content || 'Loading…'}</pre>
           </details>
+          <label><input type="checkbox" checked={!!source.permitted} onChange={e =>
+            update({ sources: sources.map(s => s === source ? { ...s, permitted: e.target.checked } : s) })} />
+            I have permission to reuse visuals from this source</label>
           <Field key={source.id} value={source.notes} placeholder="Notes on this source"
             save={notes => update({ sources: sources.map(s => s === source ? { ...s, notes } : s) })} />
         </>}

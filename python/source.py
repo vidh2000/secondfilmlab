@@ -22,7 +22,7 @@ def paper_url(value):
     return value if "://" in value else "https://" + value
 
 
-def download(url):
+def download(url, limit=LIMIT):
     for _ in range(7):
         parts = urlsplit(url)
         host = parts.hostname
@@ -54,16 +54,16 @@ def download(url):
             target = quote(parts.path or "/", safe="/%:@-_.~!$&'()*+,;=")
             if parts.query:
                 target += "?" + quote(parts.query, safe="/%:@-_.~!$&'()*+,;=?")
-            connection.request("GET", target, headers={"User-Agent": "secondfilmlab/0.1 (paper reader)"})
+            connection.request("GET", target, headers={"User-Agent": "secondfilmlab/0.1 (personal desktop editor)"})
             response = connection.getresponse()
             if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
                 url = paper_url(urljoin(url, response.getheader("Location")))
                 continue
             if response.status != 200:
                 raise ValueError(f"Website returned HTTP {response.status}.")
-            data = response.read(LIMIT + 1)
-            if len(data) > LIMIT:
-                raise ValueError("Source exceeds 64 MB.")
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError(f"Source exceeds {limit // 1024**2} MB.")
             return data, url, response.headers.get_content_type()
         finally:
             connection.close()

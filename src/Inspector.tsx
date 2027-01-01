@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { MousePointer2, RotateCcw } from 'lucide-react'
 import type { Asset, Clip, Grade } from '../project'
-import { original, presets, sourceFrames } from '../timeline'
+import { animations, original, presets, replaceVisual, shapes, sourceFrames } from '../timeline'
+import { Attribution } from './Visuals'
 
 type Props = {
   clip?: Clip
   asset?: Asset
+  assets: Asset[]
   fps: number
   update: (change: Partial<Clip>, preview?: boolean) => void
   bypass: boolean
@@ -34,7 +36,7 @@ function Field({ label, value, min, max, change, slider }: {
   </label>
 }
 
-export function Inspector({ clip, asset, fps, update, bypass, compare, applyCaptionStyle }: Props) {
+export function Inspector({ clip, asset, assets, fps, update, bypass, compare, applyCaptionStyle }: Props) {
   const [colour, showColour] = useState(false)
   if (!clip) return <section className="inspector">
     <h2>Properties</h2>
@@ -69,7 +71,27 @@ export function Inspector({ clip, asset, fps, update, bypass, compare, applyCapt
           min={key === 'intensity' ? 0 : -100} max={100} value={grade[key]}
           change={(n, preview) => update({ grade: { ...grade, [key]: n } }, preview)} />)}
     </> : <>
+      {asset && asset.kind !== 'audio' && <>
+        <select title="Or hold Shift while dropping a library item onto this clip" value="" aria-label="Replace visual"
+          onChange={e => update(replaceVisual(clip, assets.find(a => a.id === e.target.value)!, fps))}>
+          <option value="" disabled>Replace with library visual…</option>
+          {assets.filter(a => a.kind !== 'audio' && a.id !== asset.id).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        {asset.credit && <Attribution credit={asset.credit} />}
+      </>}
       {title && <>
+        {!clip.captionOf && <>
+          <div className="row">
+            <select aria-label="Graphic element" value={clip.shape ?? 'text'}
+              onChange={e => update({ shape: e.target.value as Clip['shape'] })}>
+              {shapes.map(s => <option key={s}>{s}</option>)}
+            </select>
+            <input type="color" aria-label="Accent colour" value={clip.accent ?? '#287767'} onChange={e => update({ accent: e.target.value })} />
+          </div>
+          {(clip.shape === 'bar' || clip.shape === 'counter') && <Field label={clip.shape === 'bar' ? 'Fill %' : 'Target'}
+            min={clip.shape === 'bar' ? 0 : -1e9} max={clip.shape === 'bar' ? 100 : 1e9} value={clip.value ?? 65}
+            change={value => update({ value })} />}
+        </>}
         <textarea aria-label="Title text" value={title.text}
           onChange={e => update({ title: { ...title, text: e.target.value } }, true)}
           onBlur={() => update({ title })} />
@@ -91,9 +113,31 @@ export function Inspector({ clip, asset, fps, update, bypass, compare, applyCapt
         {clip.captionOf && <button onClick={applyCaptionStyle}>Apply style and position to all captions</button>}
       </>}
       {asset?.kind !== 'audio' && <>
+        <div className="row">
+          <select aria-label="Animation" value={clip.animation ?? 'none'} onChange={e => update({ animation: e.target.value as Clip['animation'] })}>
+            {animations.map(a => <option key={a}>{a}</option>)}
+          </select>
+          <Field label="Frames" value={clip.enter ?? 10} min={1} max={clip.duration} change={enter => update({ enter })} />
+        </div>
         <h2>Transform</h2>
         <div className="row">{field('x', 'X %', -500, 500)}{field('y', 'Y %', -500, 500)}</div>
         {field('scale', 'Scale %', 1, 500, true)}
+        <Field label="Box height %" min={1} max={500} value={clip.height ?? clip.scale} change={height => update({ height })} />
+        {asset && <details>
+          <summary>Crop source</summary>
+          {(['left', 'top', 'width', 'height'] as const).map(key => {
+            const crop = clip.crop ?? { left: 0, top: 0, width: 100, height: 100 }
+            const size = key === 'width' || key === 'height'
+            return <Field key={key} label={key + ' %'} min={size ? 1 : 0} max={size ? 100 : 99}
+              value={crop[key]} change={value => {
+                const next = { ...crop, [key]: value }
+                next.width = Math.min(next.width, 100 - next.left)
+                next.height = Math.min(next.height, 100 - next.top)
+                update({ crop: next })
+              }} />
+          })}
+          <button onClick={() => update({ crop: undefined })}>Reset crop</button>
+        </details>}
         {video && <Field label="Punch-in %" min={0} max={80} value={clip.punch ?? 0} slider
           change={(punch, preview) => update({ punch }, preview)} />}
         {field('opacity', 'Opacity %', 0, 100, true)}
@@ -111,9 +155,10 @@ export function Inspector({ clip, asset, fps, update, bypass, compare, applyCapt
       {asset?.audioCodec && <>
         <h2>Audio</h2>
         {field('volume', 'Volume %', 0, 100, true)}
-        {field('fadeIn', 'Fade in · frames', 0, clip.duration)}
-        {field('fadeOut', 'Fade out · frames', 0, clip.duration)}
       </>}
+      <h2>{asset?.audioCodec && clip.volume ? 'Audio' : 'Visual'} fades</h2>
+      {field('fadeIn', 'Fade in · frames', 0, clip.duration)}
+      {field('fadeOut', 'Fade out · frames', 0, clip.duration)}
     </>}
   </section>
 }

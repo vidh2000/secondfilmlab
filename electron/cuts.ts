@@ -13,8 +13,11 @@ export function targets(project: Project, request: AutoRequest) {
     if (existing) row = existing
     else {
       let start = 0
-      const videos = assets.filter(a => a.kind === 'video')
-      const sources = videos.length ? videos : assets
+      // Previously acquired overlays should not become the next main recording.
+      const originals = assets.filter(a => !a.credit)
+      const pool = originals.length ? originals : assets
+      const videos = pool.filter(a => a.kind === 'video')
+      const sources = videos.length ? videos : pool
       if (sources.every(a => a.kind === 'audio')) row = tracks.find(t => t.name === 'Audio')!
       const clips = sources.map(asset => {
         const clip = newClip(asset, fps, start, false)
@@ -158,7 +161,7 @@ function treatment(clip: Clip, scene: Scene | undefined, asset: Asset, request: 
   }
 }
 
-export function cutProject(project: Project, request: AutoRequest, analyses: Analysis[], edits: string[]) {
+export function cutProject(project: Project, request: AutoRequest, analyses: Analysis[], edits: string[], retained: Clip[] = []) {
   const { row, clips } = targets(project, request)
   const { options, scope } = request
   const { fps } = project.format
@@ -211,6 +214,7 @@ export function cutProject(project: Project, request: AutoRequest, analyses: Ana
     if (left) piece(c.offset, start, left)
     for (const range of kept) {
       const next = piece(range.start, position, range.end - range.start)
+      retained.push(next)
       const midpoint = (range.start + range.end) / 2 / fps
       treatment(next, scenes.find(s => s.start <= midpoint && s.end > midpoint), asset, request, shot++)
       if (options.captions && speech) {

@@ -1,6 +1,6 @@
-import { AbsoluteFill, Html5Audio, Img, OffthreadVideo, Sequence } from 'remotion'
+import { AbsoluteFill, Html5Audio, Img, OffthreadVideo, Sequence, useCurrentFrame } from 'remotion'
 import { memo, useMemo } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { Grade, Clip, Project } from '../project'
 import { end } from '../timeline'
 
@@ -40,6 +40,45 @@ function envelope(c: Clip, frame: number) {
   return Math.max(0, Math.min(1, attack, release))
 }
 
+// Inside a Sequence the clock is relative to the element, including after moving it.
+function Element({ c, style, audio, children }: { c: Clip; style: CSSProperties; audio: boolean; children: ReactNode }) {
+  const frame = useCurrentFrame()
+  const progress = Math.min(1, (frame + 1) / Math.max(1, Math.min(c.enter ?? 10, c.duration)))
+  const ease = 1 - (1 - progress) ** 3
+  const effect = c.animation
+  const title = c.title
+  const accent = c.accent ?? '#287767'
+  const shape = c.shape
+  const box: CSSProperties = { ...style, overflow: title ? undefined : 'hidden',
+    display: 'flex', alignItems: 'center', justifyContent: 'center' }
+  if (!audio) box.opacity = Number(box.opacity) * envelope(c, frame)
+  if (effect === 'fade' || effect === 'slide' || effect === 'pop') box.opacity = Number(box.opacity) * ease
+  if (effect === 'slide') box.transform += ' translateY(' + (1 - ease) * 32 + '%)'
+  if (effect === 'pop') box.transform += ' scale(' + (0.7 + 0.3 * ease + 0.08 * Math.sin(Math.PI * progress)) + ')'
+  if (effect === 'emphasis') box.transform += ' scale(' + (1 + 0.1 * Math.sin(Math.PI * progress)) + ')'
+  if (effect === 'reveal') box.clipPath = 'inset(0 ' + (1 - ease) * 100 + '% 0 0)'
+  if (!title) return <div style={box}>{children}</div>
+  const value = c.value ?? 65
+  const colour = title.colour
+  const label = shape === 'counter' ? Number((value * ease).toFixed(2)) + ' ' + title.text : title.text
+  return <div style={box}>
+    {shape === 'arrow' && <svg width="100%" height="100%" viewBox="0 0 200 60" preserveAspectRatio="none">
+      <path fill={accent} d="M0 24H150V0L200 30L150 60V36H0Z" />
+    </svg>}
+    {shape === 'bar' && <div style={{ position: 'absolute', inset: 0, background: '#111922ed', borderRadius: 12 }}>
+      <div style={{ width: Math.min(100, Math.max(0, value)) * ease + '%', height: '100%', background: accent, borderRadius: 12 }} />
+    </div>}
+    {shape === 'outline' && <div style={{ position: 'absolute', inset: 0, border: '6px solid ' + accent, borderRadius: 12 }} />}
+    <div style={{ position: 'absolute', fontFamily: title.font, fontWeight: title.bold ? 700 : 400,
+      fontSize: title.size * (shape ? 1 : c.scale / 100), textAlign: title.align, color: colour,
+      lineHeight: 1.15, width: '92%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+      background: shape === 'card' ? accent : undefined, padding: shape === 'card' ? '0.36em' : 0,
+      borderRadius: 20, textShadow: c.captionOf ? '0 3px 10px #000, 0 0 4px #000' : '0 2px 6px #0009' }}>
+      <span style={{ background: shape === 'highlight' ? accent : undefined }}>{label}</span>
+    </div>
+  </div>
+}
+
 export function Film({ assets, tracks, format, base, bypass, onFailure }: FilmProps) {
   const media = useMemo(() => new Map(assets.map(a => [a.id, a])), [assets])
   const solo = tracks.some(t => t.solo)
@@ -70,10 +109,23 @@ export function Film({ assets, tracks, format, base, bypass, onFailure }: FilmPr
       const filter = 'grade-' + c.id
       const scale = c.scale * (1 + (c.punch ?? 0) / 100)
       const style: CSSProperties = {
-        position: 'absolute', width: scale + '%', height: scale + '%',
+        position: 'absolute', width: scale + '%', height: (c.height ?? scale) + '%',
         left: c.x + '%', top: c.y + '%', transform: 'translate(-50%, -50%) rotate(' + c.rotation + 'deg)',
-        opacity: row.hidden ? 0 : c.opacity / 100, objectFit: c.fit,
+        opacity: row.hidden ? 0 : c.opacity / 100,
       }
+      const crop = c.crop
+      if (crop && asset?.width && asset.height && c.fit === 'contain') {
+        // Fit the cropped rectangle inside the box without stretching the source.
+        const rotated = Math.abs(asset.rotation ?? 0) % 180 === 90
+        const aspect = (rotated ? asset.height / asset.width : asset.width / asset.height) * crop.width / crop.height
+        const height = c.height ?? scale
+        style.width = Math.min(scale, height * aspect * format.height / format.width) + '%'
+        style.height = Math.min(height, scale * format.width / format.height / aspect) + '%'
+      }
+      const image: CSSProperties = crop ? {
+        position: 'absolute', left: -100 * crop.left / crop.width + '%', top: -100 * crop.top / crop.height + '%',
+        width: 10000 / crop.width + '%', height: 10000 / crop.height + '%',
+      } : { width: '100%', height: '100%', objectFit: c.fit }
       const sound = {
         muted: !!row.muted || (solo && !row.solo) || !c.volume || !asset || !asset.audioCodec,
         volume: (frame: number) => c.volume / peak * envelope(c, frame),
@@ -86,20 +138,13 @@ export function Film({ assets, tracks, format, base, bypass, onFailure }: FilmPr
       const onError = onFailure && asset ? () => onFailure('Cannot decode ' + asset.name + '. Check its source preview.') : undefined
       return <Sequence key={c.id} from={c.start} durationInFrames={c.duration}
         premountFor={Math.round(format.fps / 2)}>
-        {title ? <div style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{
-            fontFamily: title.font, fontWeight: title.bold ? 700 : 400, fontSize: title.size * c.scale / 100,
-            textAlign: title.align, color: title.colour, lineHeight: 1.15, width: '92%',
-            whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
-            textShadow: c.captionOf ? '0 3px 10px #000, 0 0 4px #000' : '0 2px 6px #0009',
-          }}>{title.text}</div>
-        </div> : asset && (asset.kind === 'image' ? <Img src={src} style={style} onError={onError} />
+        <Element c={c} style={style} audio={!!asset?.audioCodec && !!c.volume}>{asset && (asset.kind === 'image' ? <Img src={src} style={image} onError={onError} />
           : asset.kind === 'audio' || row.hidden ? !sound.muted && <Html5Audio src={src} {...sound} onError={onError} />
           : <>
             {grade && <Colour id={filter} grade={grade} />}
             <OffthreadVideo src={src} {...sound} onError={onError}
-              style={{ ...style, filter: grade ? 'url(#' + filter + ')' : undefined }} />
-          </>)}
+              style={{ ...image, filter: grade ? 'url(#' + filter + ')' : undefined }} />
+          </>)}</Element>
       </Sequence>
     }))}
   </AbsoluteFill>

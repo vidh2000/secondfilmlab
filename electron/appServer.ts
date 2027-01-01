@@ -21,9 +21,11 @@ export class AppServer {
   onEvent?: (method: string, params: any, id?: number) => void
   onClose?: (error: Error) => void
 
-  constructor(cwd: string, disabled: string[] = []) {
+  constructor(cwd: string, disabled: string[] = [], mode = 'chat') {
     const config = [
-      'model_provider="openai"', 'web_search="disabled"', 'features.shell_tool=false',
+      'model_provider="openai"', 'features.shell_tool=false',
+      mode === 'chat' || mode === 'overlay' ? 'web_search="cached"' : 'web_search="disabled"',
+      'features.image_generation=' + (mode === 'generate'),
       'features.apps=false', 'features.plugins=false', 'features.hooks=false',
       'features.multi_agent=false', 'features.memories=false', 'features.tool_suggest=false',
       ...disabled.map(name => 'mcp_servers.' + name + '.enabled=false'),

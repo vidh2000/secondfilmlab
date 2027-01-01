@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { Asset, AutoReport, Details, Project, Settings, Track, Workspace, Writing } from '../project'
-import { emptyTimeline, end, original, retime, sourceFrames } from '../timeline'
+import { animations, checkCrop, emptyTimeline, end, original, retime, shapes, sourceFrames } from '../timeline'
 import { extensions } from './media'
 
 const folders = ['media', 'cache', 'graphics', 'sources', 'audio', 'exports']
@@ -107,6 +107,11 @@ export function validateTimeline({ tracks, assets, format }: Project) {
         throw new Error('Invalid clip properties.')
       }
       previousEnd = end(c)
+      if (c.crop) checkCrop(c.crop)
+      if ((c.shape && (!c.title || !shapes.includes(c.shape))) || (c.animation && !animations.includes(c.animation))
+        || (c.accent && !/^#[a-f0-9]{6}$/i.test(c.accent)) || !Number.isFinite(c.value ?? 0)
+        || !Number.isFinite(c.height ?? 1) || (c.height ?? 1) <= 0
+        || !Number.isSafeInteger(c.enter ?? 0) || (c.enter ?? 0) < 0) throw new Error('Invalid visual settings.')
     }
   }
 }
@@ -165,7 +170,7 @@ export class Session {
     return this.commit(input && details(input))
   }
 
-  edit(tracks: Track[], changes?: Details | { script?: string; writing?: Writing; auto?: AutoReport }) {
+  edit(tracks: Track[], changes?: Details | { assets?: Asset[]; script?: string; writing?: Writing; auto?: AutoReport }) {
     if (changes && 'script' in changes && changes.script !== undefined && typeof changes.script !== 'string') throw new Error('Invalid script.')
     if (changes && 'writing' in changes && changes.writing !== undefined) validateWriting(changes.writing)
     validateTimeline({ ...this.project, ...changes, tracks })

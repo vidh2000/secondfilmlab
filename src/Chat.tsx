@@ -138,7 +138,7 @@ export function Chat({ visible, send, ref, onModel }: {
       </>}
       {session && messages.map(({ role, text }, index) =>
         <div key={index} className={role}><strong>{role === 'user' ? 'You' : 'Codex'}</strong><p>{text}</p></div>)}
-      {session?.legacy && !error && <p>Choose New chat to enable source reading, ideas and storyboards.</p>}
+      {session?.legacy && !error && <p>Choose New chat to enable visual search, import and graphic editing.</p>}
       {stream && <div><strong>Codex</strong><p>{stream}</p></div>}
       {changed && <small>Project updated · Ctrl+Z to undo</small>}
       {stage && <Activity stage={stage} />}

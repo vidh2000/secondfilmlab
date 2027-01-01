@@ -5,10 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Asset, AutoRequest, ChatRequest, ChatResult, Details, Progress, Settings, Track, Writing } from '../project'
+import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, Progress, Settings, Track, VisualQuery, Writing } from '../project'
+import { Visuals } from './visuals'
 import { autoEdit, sample } from './analysis'
-import { Codex } from './codex'
-import { lengthFrames } from '../timeline'
+import { Codex, generateStill } from './codex'
+import { lengthFrames, newClip, place } from '../timeline'
 import { extensions, finishTake, importFile, makePreview, poster, previewPath } from './media'
 import { extractSource, readSource } from './sources'
 import { readSettings, Session, writeJson } from './projects'
@@ -22,6 +23,7 @@ protocol.registerSchemesAsPrivileged([{
 }])
 
 let active: Session | undefined
+let visuals: Visuals | undefined
 let job: AbortController | undefined
 let busy = false
 
@@ -57,6 +59,11 @@ function streamFile(file: string, size: number, range: string | null) {
 async function serve(request: Request) {
   const { hostname, pathname } = new URL(request.url)
   const session = current()
+  if (hostname === 'candidate') {
+    const file = visuals?.video(pathname.slice(1))
+    if (!file || session.directory !== visuals?.workspace.directory) return new Response(null, { status: 404 })
+    return streamFile(file, (await lstat(file)).size, request.headers.get('range'))
+  }
   if (hostname === 'sample') {
     const [, id, index] = pathname.split('/')
     const analysis = session.project.auto?.analyses.find(a => a.assetId === id)
@@ -130,7 +137,11 @@ async function setup(window: BrowserWindow) {
     const { directory, project: { title, format } } = session
     const recent = settings.recent.filter(item => item.directory !== directory)
     await update({ ...settings, recent: [{ directory, title, format }, ...recent].slice(0, 12) })
-    if (active !== session) disconnect()
+    if (active !== session) {
+      disconnect()
+      await visuals?.close()
+      visuals = undefined
+    }
     active = session
     return session.state()
   }
@@ -266,8 +277,8 @@ async function setup(window: BrowserWindow) {
       }
       busy = true
       try {
-        const { tracks, script, writing } = draft.project
-        await session.edit(tracks, { script, writing })
+        const { tracks, script, writing, assets } = draft.project
+        await session.edit(tracks, { script, writing, assets })
         return { text, workspace: session.state(), clipId: draft.clipId }
       } finally {
         busy = false
@@ -287,9 +298,9 @@ async function setup(window: BrowserWindow) {
     try {
       report({ stage: 'Preparing footage', index: 0, total: 0, name: '' })
       await update({ ...settings, auto: request.options })
-      const { tracks, auto } = await autoEdit(session.state(), request, directory, job.signal, report)
+      const { tracks, auto, assets } = await autoEdit(session.state(), request, directory, job.signal, report)
       job.signal.throwIfAborted()
-      await session.edit(tracks, { auto })
+      await session.edit(tracks, { auto, assets })
       return session.state()
     } catch (error) {
       if (!job.signal.aborted) throw error
@@ -309,6 +320,46 @@ async function setup(window: BrowserWindow) {
     scene.manualTop = manualTop
     await session.edit(session.project.tracks, { auto })
     return session.state()
+  })
+  handle('visual-search', async (query: VisualQuery) => {
+    const session = current()
+    await visuals?.close()
+    visuals = new Visuals(session.state())
+    const controller = job = new AbortController()
+    try {
+      const image = query.kind === 'generate' ? await generateStill(join(app.getPath('userData'), 'codex', session.project.id),
+        session.state(), query.query, controller.signal, query.model) : undefined
+      return await visuals.search(query, controller.signal, image)
+    } finally {
+      job = undefined
+    }
+  })
+  handle('visual-preview', async (id: string) => {
+    job = new AbortController()
+    try { await visuals?.prepare(id, job.signal) } finally { job = undefined }
+  })
+  handle('visual-import', async (id: string, crop: Crop | undefined, permission: boolean, frame?: number) => {
+    const session = current()
+    if (!visuals || visuals.workspace.directory !== session.directory) throw new Error('Search again.')
+    job = new AbortController()
+    try {
+      const { assets, tracks, format } = session.project
+      const asset = await visuals.acquire(id, assets, job.signal, crop, permission)
+      job.signal.throwIfAborted()
+      const clip = frame == null ? undefined : newClip(asset, format.fps, frame, true)
+      const next = clip ? place(tracks, tracks.find(t => t.name === 'Overlay')!.id, clip) : tracks
+      if (clip || !assets.includes(asset)) await session.edit(next, { assets: assets.includes(asset) ? assets : [...assets, asset] })
+      return { workspace: session.state(), asset, clip }
+    } finally { job = undefined }
+  })
+  handle('visual-link', async (value: string) => {
+    const url = new URL(value)
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid source URL.')
+    await shell.openExternal(url.href)
+  })
+  handle('visual-close', async () => {
+    await visuals?.close()
+    visuals = undefined
   })
   let lastExport: string | undefined
   handle('export', async () => {
