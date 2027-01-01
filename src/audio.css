@@ -1,0 +1,27 @@
+dialog.sounds { width: min(810px, 94vw); padding: 20px; color: inherit; max-height: 90vh; overflow: auto }
+.sounds[open], .soundBody section, .soundList, .sounds form { display: flex; flex-direction: column; gap: 12px }
+.sounds > *, .soundList > * { flex-shrink: 0 }
+.sounds h1 { flex: 1 }
+.sounds form, .sounds form button.primary { margin-top: 0 }
+.sounds .row { flex-wrap: nowrap }
+.soundFilters { display: grid; grid-template-columns: 1fr auto 100px 100px; gap: 8px }
+.soundBody { display: grid; grid-template-columns: 1.1fr 1fr; min-height: 300px; gap: 18px }
+.soundBody > * { min-width: 0 }
+.soundList { gap: 4px; max-height: 410px; overflow: auto }
+.sounds .soundList button { justify-content: start; height: 52px; padding: 9px 12px; text-align: left; gap: 12px }
+.soundList span { flex: 1; font-size: 14px }
+.soundList span small { margin-top: 3px }
+.sounds input, .sounds select { height: 34px; font-size: 13px; width: 100%; margin-top: 0 }
+.sounds label, .soundBody .row button { flex: 1; min-width: 0 }
+.sounds label { display: grid; gap: 4px; font-size: 12px }
+.sounds audio { height: 38px; width: 100% }
+.sounds .levels { display: flex; gap: 1px; height: 54px; align-items: center }
+.levels i { flex: 1; background: var(--accent) }
+.voice summary { cursor: pointer; color: var(--accent); font-size: 13px }
+.voice label, .voice .row, .voice .switch, .voice small { margin-top: 9px; white-space: normal }
+.voice label { display: flex; align-items: center; gap: 8px; font-size: 12px }
+.voice input[type=checkbox] { margin: 0; width: 15px; height: 15px; accent-color: var(--accent) }
+.voice input[type=range] { flex: 1 }
+.auto .mix { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.auto .mix label { justify-content: space-between; flex-wrap: wrap }
+.auto .mix input[type=range] { flex-basis: 100% }

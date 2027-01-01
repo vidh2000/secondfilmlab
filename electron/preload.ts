@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { Asset, Candidate, Clip, Crop, VisualQuery } from '../project'
+import type { Asset, Candidate, Clip, Crop, Sound, VisualQuery } from '../project'
 import type { AutoRequest, ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace, Writing } from '../project'
 
 function listen<T>(channel: string, callback: (data: T) => void) {
@@ -9,6 +9,13 @@ function listen<T>(channel: string, callback: (data: T) => void) {
 }
 
 const api = {
+  sounds: (): Promise<Sound[]> => ipcRenderer.invoke('sounds'),
+  importSounds: (type: Sound['type'], tags: string): Promise<{ sounds: Sound[]; errors: string[] }> =>
+    ipcRenderer.invoke('import-sounds', type, tags),
+  renameSound: (s: Sound): Promise<Sound[]> => ipcRenderer.invoke('rename-sound', s.id, s.name, s.tags, s.energy, s.bpm),
+  insertSound: (id: string, start: number): Promise<{ workspace: Workspace; clip: Clip }> => ipcRenderer.invoke('insert-sound', id, start),
+  cleanVoice: (id: string, strength: number, room: boolean, all: boolean): Promise<Workspace> =>
+    ipcRenderer.invoke('clean-voice', id, strength, room, all),
   searchVisuals: (query: VisualQuery): Promise<Candidate[]> => ipcRenderer.invoke('visual-search', query),
   previewVisual: (id: string): Promise<void> => ipcRenderer.invoke('visual-preview', id),
   importVisual: (id: string, crop: Crop | undefined, permission: boolean, frame?: number):

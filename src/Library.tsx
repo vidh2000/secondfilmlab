@@ -64,7 +64,8 @@ export function Library({ workspace, selected, select, importMedia, insert, chil
 }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
-  const { project: { assets }, missing } = workspace
+  const { missing } = workspace
+  const assets = workspace.project.assets.filter(a => !a.cleaned)
   const matches = assets.filter(asset => (filter === 'all' || asset.kind === filter)
     && [asset.name, asset.credit?.source, asset.credit?.author, asset.credit?.url].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const current = assets.find(a => a.id === selected) ?? assets[0]

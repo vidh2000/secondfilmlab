@@ -5,9 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, Progress, Settings, Track, VisualQuery, Writing } from '../project'
+import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, Progress, Settings, Sound, Track, VisualQuery, Writing } from '../project'
 import { Visuals } from './visuals'
 import { autoEdit, sample } from './analysis'
+import { audioEdit, cleanVoice, insertSound } from './audioEdit'
+import { importSound, library, renameSound, soundFile } from './sounds'
 import { Codex, generateStill } from './codex'
 import { lengthFrames, newClip, place } from '../timeline'
 import { extensions, finishTake, importFile, makePreview, poster, previewPath } from './media'
@@ -59,6 +61,14 @@ function streamFile(file: string, size: number, range: string | null) {
 async function serve(request: Request) {
   const { hostname, pathname } = new URL(request.url)
   const session = current()
+  if (hostname === 'sound') {
+    const id = pathname.slice(1)
+    if (!(await library()).some(s => s.id === id)) return new Response(null, { status: 404 })
+    const file = soundFile(id)
+    const info = await lstat(file).catch(() => null)
+    if (!info?.isFile()) return new Response(null, { status: 404 })
+    return streamFile(file, info.size, request.headers.get('range'))
+  }
   if (hostname === 'candidate') {
     const file = visuals?.video(pathname.slice(1))
     if (!file || session.directory !== visuals?.workspace.directory) return new Response(null, { status: 404 })
@@ -298,7 +308,10 @@ async function setup(window: BrowserWindow) {
     try {
       report({ stage: 'Preparing footage', index: 0, total: 0, name: '' })
       await update({ ...settings, auto: request.options })
-      const { tracks, auto, assets } = await autoEdit(session.state(), request, directory, job.signal, report)
+      const workspace = session.state()
+      const { retained, ...cut } = await autoEdit(workspace, request, directory, job.signal, report)
+      job.signal.throwIfAborted()
+      const { tracks, auto, assets } = await audioEdit(workspace, { ...workspace.project, ...cut }, request, retained, job.signal, report)
       job.signal.throwIfAborted()
       await session.edit(tracks, { auto, assets })
       return session.state()
@@ -320,6 +333,55 @@ async function setup(window: BrowserWindow) {
     scene.manualTop = manualTop
     await session.edit(session.project.tracks, { auto })
     return session.state()
+  })
+  handle('sounds', library)
+  handle('rename-sound', renameSound)
+  handle('import-sounds', async (type: Sound['type'], tags: string) => {
+    if (type !== 'music' && type !== 'effect') throw new Error('Choose music or effects.')
+    const { filePaths } = await dialog.showOpenDialog(window, {
+      title: 'Import authorised ' + (type === 'music' ? 'music' : 'effects'),
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Audio', extensions: ['wav', 'mp3', 'flac', 'm4a', 'aac', 'ogg'] }],
+    })
+    job = new AbortController()
+    const errors: string[] = []
+    try {
+      for (const file of filePaths) {
+        try { await importSound(file, type, tags, job.signal) }
+        catch (error) {
+          if (job.signal.aborted) break
+          errors.push(basename(file) + ' · ' + (error as Error).message)
+        }
+      }
+      return { sounds: await library(), errors }
+    } finally { job = undefined }
+  })
+  handle('insert-sound', async (id: string, start: number) => {
+    const session = current()
+    const sound = (await library()).find(s => s.id === id)
+    if (!sound) throw new Error('Choose a sound first.')
+    job = new AbortController()
+    try {
+      const { project, clip } = await insertSound(session.state(), session.project, sound, { start }, job.signal)
+      job.signal.throwIfAborted()
+      await session.edit(project.tracks, { assets: project.assets })
+      return { workspace: session.state(), clip }
+    } finally { job = undefined }
+  })
+  handle('clean-voice', async (id: string, strength: number, room: boolean, all: boolean) => {
+    const session = current()
+    const clips = session.project.tracks.flatMap(t => t.clips)
+    const chosen = clips.find(c => c.id === id)
+    if (!chosen?.assetId) throw new Error('Choose a recording first.')
+    const ids = all ? clips.filter(c => c.assetId === chosen.assetId).map(c => c.id) : [id]
+    job = new AbortController()
+    try {
+      window.webContents.send('progress', { stage: 'Preparing speech', index: 0, total: 0, name: '' })
+      const project = await cleanVoice(session.state(), session.project, ids, strength, room, job.signal)
+      job.signal.throwIfAborted()
+      await session.edit(project.tracks, { assets: project.assets })
+      return session.state()
+    } finally { job = undefined }
   })
   handle('visual-search', async (query: VisualQuery) => {
     const session = current()

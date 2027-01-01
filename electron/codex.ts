@@ -3,9 +3,11 @@ import { join } from 'node:path'
 import type { ChatEvent, ChatMessage, ChatRequest, ChatSession, Workspace } from '../project'
 import { AppServer } from './appServer'
 import { EditPlan, tools } from './editPlan'
-import { writeJson } from './projects'
+import { validateTimeline, writeJson } from './projects'
 import { readSource } from './sources'
 import { Visuals } from './visuals'
+import { cleanVoice, insertSound } from './audioEdit'
+import { library as sounds } from './sounds'
 import type { OverlayScope } from './editPlan'
 
 const instructions = `You are the video editing assistant in secondfilmlab. Reply concisely.
@@ -18,6 +20,8 @@ Write natural spoken prose. Open with an implication, explain the mechanism and 
 Only replace requested fields. If read_project includes a passage, send only its replacement in script.
 For ideas supply hook and angle pairs. Put source references and visual cues outside spoken prose.
 For video overlays use the Overlay track, normally muted. For a title use addText on Titles.
+For audio use list_sounds and insert_sound. Never source music online. Use clean_voice only for
+original recorded speech. Use edit_project for existing sound clip volume, duck, fades, timing and removal.
 Explain changes briefly. Edits are staged until this turn succeeds. Do not claim a rejected operation worked.
 Use any source timings and scene observations in auto for targeted changes. Do not claim you saw footage
 from text alone. Use web search for public context. No export or publishing.
@@ -147,7 +151,7 @@ export class Codex {
       })
       // Codex fixes the available tools when a thread starts. M03 stored a bare ID.
       const record = JSON.parse(saved)
-      legacy = !!record && !record.visuals
+      legacy = !!record && !record.audio
       const id = typeof record === 'string' ? record : record?.id
       if (id) {
         this.emit({ stage: 'Resuming conversation' })
@@ -224,7 +228,29 @@ export class Codex {
           try {
             if (this.cancelled) throw new Error('Cancelled.')
             if (visual || this.mode === 'generate') throw new Error('Editing tools unavailable.')
-            if (params.tool === 'search_visuals') {
+            if (params.tool === 'list_sounds') {
+              this.emit({ stage: 'Reading audio library' })
+              response = JSON.stringify((await sounds()).map(({ levels, onsets, ...s }) => s))
+            } else if (params.tool === 'insert_sound' || params.tool === 'clean_voice') {
+              if (scope || request.passage) throw new Error('Audio edits are outside this selection.')
+              const args = params.arguments
+              let project
+              if (params.tool === 'insert_sound') {
+                const sound = (await sounds()).find(s => s.id === args.id)
+                if (!sound) throw new Error('Choose a sound from list_sounds.')
+                this.emit({ stage: 'Inserting ' + sound.name })
+                const added = await insertSound(workspace, draft.project, sound, args, task.signal)
+                project = added.project
+                validateTimeline(project)
+                draft.clipId = added.clip.id
+                response = JSON.stringify(added.clip)
+              } else {
+                this.emit({ stage: 'Cleaning voice' })
+                project = await cleanVoice(workspace, draft.project, args.clipIds, args.strength, !!args.room, task.signal)
+                response = 'Voice settings staged.'
+              }
+              draft.project = project
+            } else if (params.tool === 'search_visuals') {
               const { kind, query, page } = params.arguments
               if (!['image', 'video', 'page', 'url', 'generate'].includes(kind)) throw new Error('Invalid visual type.')
               if (scope && !scope.allowed(kind)) throw new Error('This visual type is disabled.')
@@ -294,7 +320,7 @@ export class Codex {
     })
     // A new thread may have no resumable history until its first successful turn.
     if (this.mode === 'chat' && !this.saved) {
-      await writeJson(this.threadFile, { id: threadId, visuals: true })
+      await writeJson(this.threadFile, { id: threadId, visuals: true, audio: true })
       this.saved = true
     }
     if (this.cancelled || this.closed) throw new Error('Cancelled. No changes saved.')

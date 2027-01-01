@@ -13,7 +13,7 @@ export const shapes = ['text', 'card', 'bar', 'counter', 'arrow', 'highlight', '
 export function replaceVisual(clip: Clip, asset: Asset, fps: number): Clip {
   if (asset.kind === 'audio' || clip.title) throw new Error('Choose a video or image clip.')
   return { ...clip, assetId: asset.id, offset: 0, duration: Math.min(clip.duration, sourceFrames(asset, fps)),
-    crop: undefined, grade: undefined, volume: 0, automatic: false }
+    crop: undefined, grade: undefined, volume: 0, automatic: false, voiceId: undefined, autoVoice: undefined, dry: undefined }
 }
 
 export const original: Grade = {
@@ -82,12 +82,12 @@ export function place(tracks: Track[], rowId: string, clip: Clip) {
 
 export function trim(clip: Clip, edge: 'left' | 'right', frame: number, limit: number): Clip {
   if (edge === 'right') {
-    return { ...clip, duration: Math.max(1, Math.min(limit - clip.offset, frame - clip.start)) }
+    return { ...clip, autoSound: undefined, duration: Math.max(1, Math.min(limit - clip.offset, frame - clip.start)) }
   }
   const earliest = isFinite(limit) ? Math.max(0, clip.start - clip.offset) : 0
   const start = Math.max(earliest, Math.min(end(clip) - 1, frame))
   const offset = isFinite(limit) ? clip.offset + start - clip.start : 0
-  return { ...clip, start, offset, duration: end(clip) - start }
+  return { ...clip, start, offset, duration: end(clip) - start, autoSound: undefined }
 }
 
 export function split(tracks: Track[], row: Track, clip: Clip, frame: number, limit: number) {

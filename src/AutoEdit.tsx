@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ScanLine, WandSparkles, X } from 'lucide-react'
-import type { AutoOptions, AutoRequest, Clip, Project, Workspace } from '../project'
+import type { AutoOptions, AutoRequest, Clip, Project, Sound, Workspace } from '../project'
 import { end, lengthFrames } from '../timeline'
 import { timecode } from './Timeline'
 import './auto.css'
@@ -9,6 +9,8 @@ const initial: AutoOptions = {
   intensity: 'Balanced', style: 'Talking head', brief: '', model: 'small', device: 'auto', language: '',
   transcribe: true, pauses: true, retakes: true, scenes: true, captions: true, punch: true, colour: true, codex: true,
   photos: true, screenshots: true, footage: true, graphics: true, headings: true, transitions: true,
+  music: true, effects: true, cleanup: true, strength: 55, room: false,
+  musicId: '', musicLevel: 32, effectsLevel: 35, duck: 72,
 }
 
 type Props = {
@@ -23,15 +25,22 @@ type Props = {
 
 export function AutoEdit({ project, selected, defaults, model, effort, run, pause }: Props) {
   const modal = useRef<HTMLDialogElement>(null)
-  const [options, set] = useState({ ...initial, ...defaults })
+  const [options, set] = useState({ ...initial, ...defaults, ...project.auto?.audio })
   const [scope, setScope] = useState<AutoRequest['scope']>('project')
   const [from, setFrom] = useState(0)
   const [to, setTo] = useState(0)
   const [refresh, setRefresh] = useState(false)
+  const [songs, setSongs] = useState<Sound[]>([])
   const fps = project.format.fps
   const update = (patch: Partial<AutoOptions>) => set(old => ({ ...old, ...patch }))
 
-  function toggle(key: Exclude<keyof AutoOptions, 'intensity' | 'style' | 'model' | 'device' | 'language' | 'brief'>,
+  function level(key: 'strength' | 'duck' | 'musicLevel' | 'effectsLevel', label: string) {
+    return <label>{label}<span>{options[key]}%</span>
+      <input type="range" min={key === 'strength' ? 1 : 0} max={100} value={options[key]}
+        onChange={e => update({ [key]: +e.target.value })} /></label>
+  }
+
+  function toggle(key: { [K in keyof AutoOptions]: AutoOptions[K] extends boolean ? K : never }[keyof AutoOptions],
     label: string, requiresSpeech = false) {
     const disabled = requiresSpeech && !options.transcribe
     return <label><input type="checkbox" checked={!disabled && options[key]} disabled={disabled}
@@ -51,6 +60,7 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
       setFrom(0)
       setTo(Math.ceil(lengthFrames(project.tracks) / fps || project.assets.reduce((s, a) => s + (a.duration ?? 3), 0)))
       setRefresh(false)
+      window.lab.sounds().then(items => setSongs(items.filter(s => s.type === 'music'))).catch(() => setSongs([]))
       modal.current?.showModal()
     }}><WandSparkles />Auto Edit</button>
     <dialog className="auto" ref={modal}>
@@ -85,7 +95,26 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
         {toggle('punch', 'Camera punch-ins')}
         {toggle('colour', 'Correct colour & lighting')}
         {toggle('codex', 'Codex scenes & visuals')}
+        {toggle('music', 'Background music')}
+        {toggle('effects', 'Sound effects')}
+        {toggle('cleanup', 'Voice cleanup')}
       </div>
+      <details>
+        <summary>Audio selection & mix</summary>
+        {options.music && <select aria-label="Soundtrack" value={options.musicId} onChange={e => update({ musicId: e.target.value })}>
+          <option value="">Automatic soundtrack</option>
+          {options.musicId && !songs.some(s => s.id === options.musicId) && <option value={options.musicId}>Unavailable track</option>}
+          {songs.map(s => <option key={s.id} value={s.id}>{s.name} · {s.energy}</option>)}
+        </select>}
+        {options.music && !songs.length && <p>Import authorised music in Audio. Auto Edit can continue without it.</p>}
+        <div className="mix">
+          {options.music && level('musicLevel', 'Music volume')}
+          {options.music && level('duck', 'Lower under speech')}
+          {options.effects && level('effectsLevel', 'Effects volume')}
+          {options.cleanup && level('strength', 'Voice cleanup')}
+          {options.cleanup && toggle('room', 'Reduce quiet room tails')}
+        </div>
+      </details>
       {options.codex && <>
         <div className="checks">
           {toggle('photos', 'Photos & images')}
@@ -95,10 +124,10 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
           {toggle('headings', 'Headlines & text')}
           {toggle('transitions', 'Entrance animations')}
         </div>
-        <input placeholder="Creative brief, e.g. show more images when I mention Mars" value={options.brief} onChange={e => update({ brief: e.target.value })} />
         <p>Share up to 24 frames, transcript, source material and timeline with {model || 'your default Codex model'}.
-          Visuals can use public searches. Authorise attached figures in Research. Turn Codex off for local cuts only.</p>
+          Visuals can use public searches. Authorise attached figures in Research. Turn Codex off for local processing.</p>
       </>}
+      <input placeholder="Creative brief, e.g. cinematic music, more images of Mars" value={options.brief} onChange={e => update({ brief: e.target.value })} />
       <details>
         <summary>Transcription & analysis settings</summary>
         <div className="row">

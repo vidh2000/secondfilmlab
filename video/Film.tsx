@@ -2,11 +2,12 @@ import { AbsoluteFill, Html5Audio, Img, OffthreadVideo, Sequence, useCurrentFram
 import { memo, useMemo } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { Grade, Clip, Project } from '../project'
-import { end } from '../timeline'
+import { envelope, mix, type Speech } from './audio'
 
 export type FilmProps = Pick<Project, 'assets' | 'tracks' | 'format'> & {
   base: string
   bypass?: string
+  speech?: Speech
   onFailure?: (message: string) => void
 }
 
@@ -33,12 +34,6 @@ const Colour = memo(function Colour({ id, grade }: { id: string; grade: Grade })
     </filter>
   </svg>
 })
-
-function envelope(c: Clip, frame: number) {
-  const attack = c.fadeIn ? frame / c.fadeIn : 1
-  const release = c.fadeOut ? (c.duration - 1 - frame) / c.fadeOut : 1
-  return Math.max(0, Math.min(1, attack, release))
-}
 
 // Inside a Sequence the clock is relative to the element, including after moving it.
 function Element({ c, style, audio, children }: { c: Clip; style: CSSProperties; audio: boolean; children: ReactNode }) {
@@ -79,27 +74,9 @@ function Element({ c, style, audio, children }: { c: Clip; style: CSSProperties;
   </div>
 }
 
-export function Film({ assets, tracks, format, base, bypass, onFailure }: FilmProps) {
+export function Film({ assets, tracks, format, base, bypass, speech, onFailure }: FilmProps) {
   const media = useMemo(() => new Map(assets.map(a => [a.id, a])), [assets])
-  const solo = tracks.some(t => t.solo)
-  // Leave headroom for concurrent sounds, without changing their relative levels.
-  const peak = useMemo(() => {
-    const events: [number, number][] = []
-    for (const row of tracks) {
-      if (row.muted || (solo && !row.solo)) continue
-      for (const c of row.clips) {
-        if (c.assetId && media.get(c.assetId)?.audioCodec) {
-          events.push([c.start, c.volume], [end(c), -c.volume])
-        }
-      }
-    }
-    let sum = 0
-    events.sort(([a, x], [b, y]) => a - b || x - y)
-    return events.reduce((max, [, level]) => {
-      sum += level
-      return Math.max(max, sum)
-    }, 100)
-  }, [tracks, media, solo])
+  const audio = useMemo(() => mix(tracks, media, speech ?? {}, format.fps), [tracks, media, speech, format.fps])
 
   return <AbsoluteFill style={{ background: 'black', overflow: 'hidden' }}>
     {tracks.slice().reverse().map(row => row.clips.map(c => {
@@ -127,23 +104,25 @@ export function Film({ assets, tracks, format, base, bypass, onFailure }: FilmPr
         width: 10000 / crop.width + '%', height: 10000 / crop.height + '%',
       } : { width: '100%', height: '100%', objectFit: c.fit }
       const sound = {
-        muted: !!row.muted || (solo && !row.solo) || !c.volume || !asset || !asset.audioCodec,
-        volume: (frame: number) => c.volume / peak * envelope(c, frame),
+        muted: !audio.audible.has(c.id),
+        volume: (frame: number) => audio.volume(c, frame),
         // Keep the timeline clock running through a slow decoder or seek.
-        trimBefore: c.offset, pauseWhenBuffering: false, acceptableTimeShiftInSeconds: 0.2,
+        trimBefore: c.offset, pauseWhenBuffering: false, acceptableTimeShiftInSeconds: asset?.kind === 'audio' ? .05 : .2,
       }
       if (!title && !asset) return null
       if (row.hidden && sound.muted) return null
       const src = asset ? base + asset.id : ''
+      const voice = c.dry ? undefined : c.voiceId
       const onError = onFailure && asset ? () => onFailure('Cannot decode ' + asset.name + '. Check its source preview.') : undefined
       return <Sequence key={c.id} from={c.start} durationInFrames={c.duration}
         premountFor={Math.round(format.fps / 2)}>
         <Element c={c} style={style} audio={!!asset?.audioCodec && !!c.volume}>{asset && (asset.kind === 'image' ? <Img src={src} style={image} onError={onError} />
-          : asset.kind === 'audio' || row.hidden ? !sound.muted && <Html5Audio src={src} {...sound} onError={onError} />
+          : asset.kind === 'audio' || row.hidden ? !sound.muted && <Html5Audio src={voice ? base + voice : src} {...sound} onError={onError} />
           : <>
             {grade && <Colour id={filter} grade={grade} />}
-            <OffthreadVideo src={src} {...sound} onError={onError}
+            <OffthreadVideo src={src} {...sound} muted={sound.muted || !!voice} onError={onError}
               style={{ ...image, filter: grade ? 'url(#' + filter + ')' : undefined }} />
+            {voice && !sound.muted && <Html5Audio src={base + voice} {...sound} onError={onError} />}
           </>)}</Element>
       </Sequence>
     }))}

@@ -27,7 +27,21 @@ export type Candidate = Credit & {
   video?: boolean
   needsPermission?: boolean
 }
+export type Sound = {
+  id: string
+  name: string
+  type: 'music' | 'effect'
+  tags: string
+  duration: number
+  energy: 'Low' | 'Medium' | 'High'
+  bpm?: number
+  onsets: number[]
+  levels: number[]
+}
+
 export type Asset = {
+  sound?: Pick<Sound, 'id' | 'name' | 'type' | 'tags' | 'energy' | 'bpm'>
+  cleaned?: { source: string; strength: number; room: boolean }
   credit?: Credit
   id: string
   name: string
@@ -56,6 +70,11 @@ export type Grade = {
 }
 
 export type Clip = {
+  voiceId?: string
+  autoVoice?: boolean
+  dry?: boolean
+  duck?: number
+  autoSound?: 'music' | 'effect'
   height?: number
   animation?: 'none' | 'fade' | 'slide' | 'pop' | 'reveal' | 'emphasis'
   enter?: number
@@ -133,6 +152,7 @@ export type Scene = {
   safeTop?: number; manualTop?: number
 }
 export type Analysis = {
+  speech?: [number, number][]
   assetId: string
   words: Word[]
   scenes: Scene[]
@@ -141,7 +161,18 @@ export type Analysis = {
   model: string
   requestedLanguage: string
 }
-export type AutoOptions = {
+type AudioOptions = {
+  music: boolean
+  effects: boolean
+  cleanup: boolean
+  room: boolean
+  strength: number
+  musicId: string
+  musicLevel: number
+  effectsLevel: number
+  duck: number
+}
+export type AutoOptions = AudioOptions & {
   intensity: 'Restrained' | 'Balanced' | 'Fast'
   style: 'Talking head' | 'General video'
   brief: string
@@ -174,7 +205,7 @@ export type AutoRequest = {
   model?: string
   effort?: string
 }
-export type AutoReport = { analyses: Analysis[]; summary: string; edits: string[] }
+export type AutoReport = { analyses: Analysis[]; summary: string; edits: string[]; audio?: AudioOptions }
 
 export type Project = Details & {
   version: 1

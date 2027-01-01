@@ -13,7 +13,7 @@ export const extensions = [...images, 'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi',
 const formats = 'mov,matroska,avi,mp3,wav,flac,aac,ogg,image2,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,gif'
 
 // Restrict input to single local media files. Never follow playlists or remote URLs.
-async function run(tool: 'ffprobe' | 'ffmpeg', args: string[], signal: AbortSignal) {
+export async function run(tool: 'ffprobe' | 'ffmpeg', args: string[], signal: AbortSignal) {
   const local = join(__dirname, '../../.tools', tool + '.exe')
   const binary = existsSync(local) ? local : tool + '.exe'
   try {

@@ -9,13 +9,14 @@ export function targets(project: Project, request: AutoRequest) {
   let row = scope === 'clip' ? tracks.find(t => t.clips.some(c => c.id === clipId)) : tracks.find(t => t.name === 'Main')
   if (!row) throw new Error('Select a media clip first.')
   if (scope !== 'clip' && !row.clips.length) {
-    const existing = tracks.find(t => t.clips.some(c => c.assetId))
+    const existing = tracks.find(t => t.clips.some(c => c.assetId && !assets.find(a => a.id === c.assetId)?.sound))
     if (existing) row = existing
     else {
       let start = 0
       // Previously acquired overlays should not become the next main recording.
-      const originals = assets.filter(a => !a.credit)
-      const pool = originals.length ? originals : assets
+      const footage = assets.filter(a => !a.sound && !a.cleaned)
+      const originals = footage.filter(a => !a.credit)
+      const pool = originals.length ? originals : footage
       const videos = pool.filter(a => a.kind === 'video')
       const sources = videos.length ? videos : pool
       if (sources.every(a => a.kind === 'audio')) row = tracks.find(t => t.name === 'Audio')!
@@ -30,7 +31,7 @@ export function targets(project: Project, request: AutoRequest) {
   if (scope === 'range' && (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from)) {
     throw new Error('Choose a non-empty time range.')
   }
-  const clips = row.clips.filter(c => c.assetId && (scope === 'clip' ? c.id === clipId :
+  const clips = row.clips.filter(c => c.assetId && !assets.find(a => a.id === c.assetId)?.sound && (scope === 'clip' ? c.id === clipId :
     scope === 'range' ? end(c) > from && c.start < to : true))
   if (!clips.length) throw new Error('Import footage or choose a scope containing media.')
   const files = assets.filter(a => clips.some(c => c.assetId === a.id))
@@ -214,6 +215,12 @@ export function cutProject(project: Project, request: AutoRequest, analyses: Ana
     if (left) piece(c.offset, start, left)
     for (const range of kept) {
       const next = piece(range.start, position, range.end - range.start)
+      // Reapply automatic voice settings only inside the selected range.
+      if (next.autoVoice) {
+        delete next.autoVoice
+        delete next.voiceId
+        delete next.dry
+      }
       retained.push(next)
       const midpoint = (range.start + range.end) / 2 / fps
       treatment(next, scenes.find(s => s.start <= midpoint && s.end > midpoint), asset, request, shot++)

@@ -3,6 +3,7 @@ import { MousePointer2, RotateCcw } from 'lucide-react'
 import type { Asset, Clip, Grade } from '../project'
 import { animations, original, presets, replaceVisual, shapes, sourceFrames } from '../timeline'
 import { Attribution } from './Visuals'
+import { VoiceControls } from './AudioLibrary'
 
 type Props = {
   clip?: Clip
@@ -13,6 +14,7 @@ type Props = {
   bypass: boolean
   compare: () => void
   applyCaptionStyle: () => void
+  clean: (strength: number, room: boolean, all: boolean) => void
 }
 
 function Field({ label, value, min, max, change, slider }: {
@@ -36,7 +38,7 @@ function Field({ label, value, min, max, change, slider }: {
   </label>
 }
 
-export function Inspector({ clip, asset, assets, fps, update, bypass, compare, applyCaptionStyle }: Props) {
+export function Inspector({ clip, asset, assets, fps, update, bypass, compare, applyCaptionStyle, clean }: Props) {
   const [colour, showColour] = useState(false)
   if (!clip) return <section className="inspector">
     <h2>Properties</h2>
@@ -155,6 +157,11 @@ export function Inspector({ clip, asset, assets, fps, update, bypass, compare, a
       {asset?.audioCodec && <>
         <h2>Audio</h2>
         {field('volume', 'Volume %', 0, 100, true)}
+        {asset.kind === 'audio' && asset.sound?.type !== 'effect' &&
+          <Field label="Duck %" min={0} max={100} slider value={clip.duck ?? 0}
+            change={(duck, preview) => update({ duck: duck || undefined }, preview)} />}
+        {!asset.sound && <VoiceControls key={clip.voiceId ?? 'raw'} clip={clip} update={update} clean={clean}
+          processed={assets.find(a => a.id === clip.voiceId)} />}
       </>}
       <h2>{asset?.audioCodec && clip.volume ? 'Audio' : 'Visual'} fades</h2>
       {field('fadeIn', 'Fade in · frames', 0, clip.duration)}

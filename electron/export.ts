@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { makeCancelSignal, openBrowser, renderMedia, selectComposition } from '@remotion/renderer'
 import type { Project, Progress } from '../project'
 import type { FilmProps } from '../video/Film'
+import { speechTimes } from '../video/audio'
 
 const images: Record<string, string> = {
   '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
@@ -27,7 +28,7 @@ function localBrowser() {
 export async function exportFilm(directory: string, project: Project, output: string,
   signal: AbortSignal, report: (progress: Progress) => void) {
   const browserExecutable = localBrowser()
-  const ids = new Set(project.tracks.flatMap(row => row.clips.map(c => c.assetId)))
+  const ids = new Set(project.tracks.flatMap(row => row.clips.flatMap(c => [c.assetId, c.dry ? undefined : c.voiceId])))
   const assets = project.assets.filter(asset => ids.has(asset.id))
   const token = '/' + randomUUID() + '/'
   const files = new Map<string, string>()
@@ -58,7 +59,8 @@ export async function exportFilm(directory: string, project: Project, output: st
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Cannot open local render port.')
     const inputProps: FilmProps = {
-      format: project.format, tracks: project.tracks, assets, base: 'http://127.0.0.1:' + address.port + token,
+      format: project.format, tracks: project.tracks, assets, speech: speechTimes(project.auto?.analyses),
+      base: 'http://127.0.0.1:' + address.port + token,
     }
     signal.throwIfAborted()
     browser = await openBrowser('chrome', { browserExecutable, chromeMode: 'chrome-for-testing' })

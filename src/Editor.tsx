@@ -5,8 +5,10 @@ import type { Asset, AutoOptions, ChatRequest, ChatResult, Clip, Passage, Track,
 import { AnalysisPanel, AutoEdit } from './AutoEdit'
 import { end, fits, lengthFrames, newClip, place, remove, sourceFrames, split } from '../timeline'
 import { Film } from '../video/Film'
+import { speechTimes } from '../video/audio'
 import { Library, Media } from './Library'
 import { Visuals } from './Visuals'
+import { AudioLibrary } from './AudioLibrary'
 import { Inspector } from './Inspector'
 import { Chat, type Generate } from './Chat'
 import { Write } from './Write'
@@ -56,11 +58,13 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   const row = tracks.find(t => t.clips.some(c => c.id === clipId))
   const clip = row?.clips.find(c => c.id === clipId)
   const asset = assets.find(a => a.id === clip?.assetId)
-  const current = assets.find(a => a.id === mediaId) ?? assets[0]
+  const visibleAssets = useMemo(() => assets.filter(a => !a.cleaned), [assets])
+  const current = visibleAssets.find(a => a.id === mediaId) ?? visibleAssets[0]
   const length = lengthFrames(tracks)
+  const speech = useMemo(() => speechTimes(project.auto?.analyses), [project.auto])
   const inputProps = useMemo(() => ({
-    tracks, format, assets, base: 'lab://media/', bypass, onFailure: report,
-  }), [tracks, format, assets, bypass, report])
+    tracks, format, assets, speech, base: 'lab://media/', bypass, onFailure: report,
+  }), [tracks, format, assets, speech, bypass, report])
 
   useEffect(() => {
     const node = player.current!
@@ -159,7 +163,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
 
   function update(change: Partial<Clip>, temporary = false) {
     if (!clip || !row) return
-    const next = { ...clip, ...change, automatic: false }
+    const next = { ...clip, ...change, automatic: false, autoSound: undefined }
     if (!fits(row, next)) return report('That edit overlaps another clip. Move it to a separate track.')
     setBypass(undefined)
     const result = place(tracks, row.id, next)
@@ -180,7 +184,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   }
 
   function duplicate() {
-    if (clip && row) add({ ...clip, id: crypto.randomUUID(), start: end(clip) }, row)
+    if (clip && row) add({ ...clip, id: crypto.randomUUID(), start: end(clip), autoSound: undefined }, row)
   }
 
   function discard() {
@@ -210,7 +214,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
         else if (k === 'v' && clipboard.current) {
           const copy = clipboard.current
           if (copy.assetId && !assets.some(a => a.id === copy.assetId)) return report('Restore the source media first.')
-          add({ ...copy, id: crypto.randomUUID(), start: now }, row ?? tracks[0])
+          add({ ...copy, id: crypto.randomUUID(), start: now, autoSound: undefined }, row ?? tracks[0])
         } else return
       } else if (k === ' ' && !source) player.current?.toggle()
       else if (k === 'arrowleft') seek(now - (e.shiftKey ? fps : 1))
@@ -236,6 +240,12 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
         generate={(text, passage) => generate.current?.(text, passage)} />}
       <Library workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
         importMedia={importMedia} insert={insert}>
+        <AudioLibrary pause={() => { player.current!.pause(); return player.current!.getCurrentFrame() }}
+          inserted={(next, sound) => load(async () => {
+            setPanel('Clip')
+            select(sound)
+            return next
+          })} />
         <Visuals project={project} model={model.model} local={importMedia}
           pause={() => { player.current!.pause(); return player.current!.getCurrentFrame() }}
           add={clips => {
@@ -304,6 +314,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
         </div>}
         {!writing && panel === 'Analysis' && <AnalysisPanel project={project} seek={seek} load={load} />}
         {!writing && panel === 'Clip' && <Inspector key={clipId} clip={clip} asset={asset} assets={assets.filter(a => !missing.includes(a.id))} fps={fps} update={update} applyCaptionStyle={applyCaptionStyle}
+          clean={(strength, room, all) => load(() => window.lab.cleanVoice(clip!.id, strength, room, all))}
           bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />}
         {!writing && panel === 'Script' && <textarea key={project.script} className="script"
           aria-label="Draft script" placeholder="Write your draft script here…" defaultValue={project.script}

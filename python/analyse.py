@@ -137,15 +137,17 @@ def analyse(job):
         samples = audio_samples(item["file"], duration) if item["audio"] else np.empty(0)
         shots = scenes(item["file"], duration, samples, Path(job["cache"]), item["id"]) if item["visual"] else []
         words, language, backend = [], None, "no speech"
-        if len(samples) and job["transcribe"] and np.max(np.abs(samples)) > 0.001:
+        spans = []
+        if len(samples) and np.max(np.abs(samples)) > 0.001:
             report("Detecting speech")
             from faster_whisper.vad import get_speech_timestamps
-            if get_speech_timestamps(samples):
+            spans = [[s["start"] / 16000, s["end"] / 16000] for s in get_speech_timestamps(samples)]
+            if spans and job["transcribe"]:
                 if model is None:
                     model, device = load_model(job["model"], job["device"])
                 backend = device
                 words, language = speech(samples, model, duration, job["language"])
-        results.append(dict(assetId=item["id"], scenes=shots, words=words, language=language,
+        results.append(dict(assetId=item["id"], scenes=shots, words=words, language=language, speech=spans,
                             backend=backend if job["transcribe"] else "disabled"))
     print(json.dumps({"results": results}), flush=True)
 

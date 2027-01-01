@@ -108,6 +108,10 @@ export function validateTimeline({ tracks, assets, format }: Project) {
       }
       previousEnd = end(c)
       if (c.crop) checkCrop(c.crop)
+      if (c.duck != null && (!Number.isFinite(c.duck) || c.duck < 0 || c.duck > 100)) throw new Error('Invalid music ducking.')
+      if (c.voiceId && !assets.some(a => a.id === c.voiceId && a.kind === 'audio' && a.cleaned?.source === c.assetId)) {
+        throw new Error('Voice cleanup belongs to a different recording.')
+      }
       if ((c.shape && (!c.title || !shapes.includes(c.shape))) || (c.animation && !animations.includes(c.animation))
         || (c.accent && !/^#[a-f0-9]{6}$/i.test(c.accent)) || !Number.isFinite(c.value ?? 0)
         || !Number.isFinite(c.height ?? 1) || (c.height ?? 1) <= 0

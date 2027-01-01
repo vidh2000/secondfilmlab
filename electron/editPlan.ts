@@ -17,12 +17,23 @@ const fields = {
   rotation: { type: 'number' }, opacity: percent, fit: { enum: ['cover', 'contain'] },
   text: string, size: { type: 'number', minimum: 8, maximum: 400 },
   colour: string, font: string, bold: { type: 'boolean' }, align: { enum: ['left', 'center', 'right'] },
-  volume: percent, fadeIn: integer, fadeOut: integer,
+  volume: percent, duck: percent, fadeIn: integer, fadeOut: integer,
   preset: { enum: Object.keys(presets) }, intensity: percent,
   exposure: tone, contrast: tone, saturation: tone, warmth: tone, shadows: tone, highlights: tone,
 }
 
 export const tools = [
+  { type: 'function', name: 'list_sounds',
+    description: 'List authorised local music and sound effects with duration in seconds and estimated BPM.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { type: 'function', name: 'insert_sound',
+    description: 'Place a library sound on an independent track. Times are frames. Volume and speech ducking are percentages.',
+    inputSchema: { type: 'object', properties: { id: string, start: integer, duration: integer, offset: integer,
+      volume: percent, duck: percent, fadeIn: integer, fadeOut: integer }, required: ['id', 'start'], additionalProperties: false } },
+  { type: 'function', name: 'clean_voice',
+    description: 'Clean original recorded speech only. Strength 1–100, 0 restores original. Optional room gate for quiet tails.',
+    inputSchema: { type: 'object', properties: { clipIds: { type: 'array', items: string }, strength: percent, room: { type: 'boolean' } },
+      required: ['clipIds', 'strength'], additionalProperties: false } },
   { type: 'function', name: 'search_visuals',
     description: 'Find open images or silent videos by topic (English Wikimedia category e.g. Earth). For page use PDF source ID or URL, page starts at 1. For url use an attached web source ID or public page URL, page selects vertical section 1-6. Inspect previews. Never send private text as search terms.',
     inputSchema: { type: 'object', properties: { kind: { enum: ['image', 'video', 'page', 'url', 'generate'] }, query: string, page: integer },
@@ -105,13 +116,13 @@ function change(project: Project, op: Edit, missing: string[]) {
 
   const overlay = row.name !== 'Main' && !!asset && asset.kind !== 'audio'
   const clip = adding ? newClip(asset, fps, op.start ?? 0, overlay)
-    : replacing ? replaceVisual(current!, asset!, fps) : { ...current!, automatic: false }
+    : replacing ? replaceVisual(current!, asset!, fps) : { ...current!, automatic: false, autoSound: undefined }
   if (op.action === 'addText' && op.shape) clip.title!.text = op.text ?? ''
   if (op.cropWidth != null || op.cropHeight != null) {
     clip.crop = { left: op.cropLeft ?? 0, top: op.cropTop ?? 0, width: op.cropWidth ?? 100, height: op.cropHeight ?? 100 }
   }
   for (const key of ['start', 'duration', 'offset', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'volume', 'fadeIn', 'fadeOut',
-    'height', 'accent', 'value', 'shape', 'animation', 'enter', 'punch'] as const) {
+    'height', 'accent', 'value', 'shape', 'animation', 'enter', 'punch', 'duck'] as const) {
     if (op[key] !== undefined) Object.assign(clip, { [key]: op[key] })
   }
   if (adding && asset?.kind === 'video' && op.volume === undefined &&

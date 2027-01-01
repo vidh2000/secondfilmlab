@@ -136,7 +136,7 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
   for (const asset of files) {
     if (workspace.missing.includes(asset.id)) throw new Error('Missing media: ' + asset.name)
     const cached = previous.find(a => a.assetId === asset.id)
-    if (!request.refresh && cached && cached.model === options.model && cached.requestedLanguage === options.language
+    if (!request.refresh && cached?.speech && cached.model === options.model && cached.requestedLanguage === options.language
       && (cached.backend !== 'disabled') === options.transcribe && (options.device === 'auto' || cached.backend !== 'cuda')
       && (!cached.scenes.length || (await lstat(sample(workspace.directory, asset.id, 0)).catch(() => null))?.isFile())) {
       analyses.push(structuredClone(cached))
@@ -191,11 +191,13 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
   const retained: Clip[] = []
   const tracks = request.analyseOnly ? project.tracks : cutProject(project, request, analyses, edits, retained)
   const untouched = previous.filter(a => !files.some(f => f.id === a.assetId))
-  const auto = { analyses: [...analyses, ...untouched], summary, edits }
+  const { music, effects, cleanup, room, strength, musicId, musicLevel, effectsLevel, duck } = options
+  const audio = { music, effects, cleanup, room, strength, musicId, musicLevel, effectsLevel, duck }
+  const auto = { analyses: [...analyses, ...untouched], summary, edits, audio }
   const allowed = (kind: string) => !!({ image: options.photos, video: options.footage, page: options.screenshots,
     url: options.screenshots, heading: options.headings, graphic: options.graphics } as Record<string, boolean>)[kind]
   const types = ['image', 'video', 'page', 'heading', 'graphic'].filter(allowed)
-  const base = { tracks, assets: project.assets, auto }
+  const base = { tracks, assets: project.assets, auto, retained }
   if (!options.codex || !retained.length || !types.length) return base
 
   // Build the visual pass against the finished speech edit. Preserve manual layers.
@@ -239,7 +241,7 @@ Allowed frame intervals (end exclusive): ${JSON.stringify(intervals)}`
       return base
     }
     auto.summary += ' Visual layers added. See cut notes.'
-    return { tracks: edited.tracks, assets: edited.assets, auto }
+    return { tracks: edited.tracks, assets: edited.assets, auto, retained }
   } catch (error) {
     signal.throwIfAborted()
     auto.summary += ' Visual pass incomplete. ' + (error as Error).message

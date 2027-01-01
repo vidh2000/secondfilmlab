@@ -92,7 +92,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
         : edge === 'right' ? trim(clip, 'right', end(clip) + delta, limit)
         : { ...clip, start: Math.max(0, clip.start + delta) }
       if (!fits(dest, updated)) return
-      next = place(tracks, dest.id, { ...updated, automatic: false })
+      next = place(tracks, dest.id, { ...updated, automatic: false, autoSound: undefined })
       preview(next)
     }, cancel => {
       preview()
