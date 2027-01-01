@@ -114,26 +114,31 @@ function visualCuts(scenes: Scene[], span: Span, fps: number, edits: string[]) {
 // Map through each retained piece. Never copy raw speech timestamps onto a cut timeline.
 export function captions(clip: Clip, words: Word[], fps: number, talking: boolean) {
   const result: Clip[] = []
-  let line = ''
-  let start = 0
-  let until = 0
+  const phrase: Word[] = []
+  const frame = (seconds: number) => clip.start + Math.round(seconds * fps) - clip.offset
+
   function flush() {
-    if (!line) return
-    const caption = newClip(undefined, fps, start, false)
-    caption.title = { ...caption.title!, text: line, size: talking ? 72 : 60 }
-    caption.y = talking ? 71 : 79
-    result.push({ ...caption, captionOf: clip.id, duration: Math.max(1, until - start) })
-    line = ''
+    for (let i = 0; i < phrase.length;) {
+      // Split four words into two pairs so the last word never flashes alone.
+      const remaining = phrase.length - i
+      const group = phrase.slice(i, i + (remaining === 4 ? 2 : 3))
+      const start = frame(group[0].start)
+      const until = Math.min(end(clip), frame(group.at(-1)!.end))
+      const caption = newClip(undefined, fps, start, false)
+      caption.title = { ...caption.title!, text: group.map(w => w.text).join(' '), size: talking ? 72 : 60 }
+      caption.y = talking ? 71 : 79
+      result.push({ ...caption, captionOf: clip.id, duration: Math.max(1, until - start) })
+      i += group.length
+    }
+    phrase.length = 0
   }
   for (const w of words) {
-    const at = Math.round(w.start * fps)
-    if (at < clip.offset || at >= clip.offset + clip.duration) continue
-    const frame = clip.start + at - clip.offset
-    if (line && (line.length + w.text.length > 22 || frame - until > fps * 0.3 || frame - start > fps * 1.65)) flush()
-    if (!line) start = frame
-    line += (line ? ' ' : '') + w.text
-    until = Math.min(end(clip), Math.max(start + 1, clip.start + Math.round(w.end * fps) - clip.offset))
-    if (/[.!?]$/.test(line)) flush()
+    const at = frame(w.start)
+    if (at < clip.start || at >= end(clip)) continue
+    const previous = phrase.at(-1)
+    if (previous && w.start - previous.end > 0.3) flush()
+    phrase.push(w)
+    if (/[.!?]$/.test(w.text)) flush()
   }
   flush()
   return result

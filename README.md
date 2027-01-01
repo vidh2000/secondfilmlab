@@ -46,7 +46,8 @@ On a fresh checkout, install Python 3.11 with the Windows `py` launcher. Run `np
 - Import footage, open **Edit → Auto Edit** and choose **Start Auto Edit**. An empty timeline starts with imported videos, or the other media if there are no videos. **Entire project** edits the main sequence and leaves other layers in place. **Selected clip** and **Time range** keep later material in place, so shortening the selection can leave a gap.
 - Choose a style and intensity and enable the operations you want. The app remembers these settings. **Analyse only** saves the transcript and sampled frames without changing the timeline. Reuse cached analysis or choose **Reanalyse cached footage** after changing a recording.
 - Transcription runs locally on the GPU with CPU fallback. The approved script or draft helps identify repeated takes. With **Use Codex for scene selection** enabled by default, Auto Edit sends up to 24 sampled frames, corresponding speech text, scene notes, measurements and the brief through your signed-in Codex account. Turn it off for local processing. If Codex is unavailable the app reports why and uses local measurements.
-- Open **Analysis** to read cut notes, seek from retained words or frames, add scene notes or adjust the clear area at the top of a frame. Correct individual captions on the timeline or apply one caption’s style and position to all. Punch-ins and colour remain editable. Ctrl+Z undoes the batch.
+- Captions show two or three words at a time, timed to the retained speech. A single word can stand alone at a cut, pause or sentence boundary. Correct individual captions on the timeline or apply one caption’s style and position to all.
+- Open **Analysis** to read cut notes, seek from retained words or frames, add scene notes or adjust the clear area at the top of a frame. Punch-ins and colour remain editable. Ctrl+Z undoes the batch.
 
 ## Codex
 

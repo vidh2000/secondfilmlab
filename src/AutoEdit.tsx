@@ -80,13 +80,13 @@ export function AutoEdit({ project, selected, defaults, model, effort, run, paus
         {toggle('scenes', 'Cut silent scenes')}
         {toggle('pauses', 'Shorten pauses', true)}
         {toggle('retakes', 'Remove clear retakes', true)}
-        {toggle('captions', 'Editable captions', true)}
+        {toggle('captions', 'Captions (2–3 words)', true)}
         {toggle('punch', 'Camera punch-ins')}
         {toggle('colour', 'Correct colour & lighting')}
         {toggle('codex', 'Use Codex for scene selection')}
       </div>
       {options.codex && <>
-        <input placeholder="Creative brief for Codex (optional)" value={options.brief} onChange={e => update({ brief: e.target.value })} />
+        <input placeholder="Scene selection and punch-in instructions (optional)" value={options.brief} onChange={e => update({ brief: e.target.value })} />
         <p>Share up to 24 sampled frames, scene notes and matching speech with {model || 'your default Codex model'}.
           If unavailable, use local measurements.</p>
       </>}
