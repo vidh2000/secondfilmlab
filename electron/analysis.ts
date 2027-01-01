@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Analysis, Asset, AutoRequest, Clip, Progress, Scene, Workspace } from '../project'
+import type { Analysis, Asset, AutoRequest, Clip, EditStep, Progress, Scene, Workspace } from '../project'
 import { end } from '../timeline'
 import { Codex } from './codex'
 import { audioEdit } from './audioEdit'
@@ -53,8 +53,9 @@ export function worker<T = Analysis[]>(input: object, signal: AbortSignal, repor
 }
 
 const schema = {
-  type: 'object', additionalProperties: false, required: ['frames'],
+  type: 'object', additionalProperties: false, required: ['frames', 'plan'],
   properties: {
+    plan: { type: 'string' },
     frames: { type: 'array', items: {
       type: 'object', additionalProperties: false,
       required: ['description', 'keep', 'safeTop'],
@@ -78,12 +79,14 @@ async function interpret(workspace: Workspace, request: AutoRequest, analyses: A
       const at = scene.at * fps - c.offset + c.start
       return at >= from && at < to
     }))
-  if (!frames.length) return 'No representative frames in scope. Local timing only.'
+  if (!frames.length) return { summary: 'No representative frames in scope. Local timing only.', plan: '' }
   // Bound the online turn even for long recordings. Every local interval remains inspectable.
   const count = Math.min(24, frames.length)
   const selected = Array.from({ length: count }, (_, i) => frames[Math.round(i * (frames.length - 1) / Math.max(1, count - 1))])
   const progress = (stage: string) => report({ stage, name: count + ' frames', index: 0, total: 0 })
-  const client = new Codex(directory, e => { if ('stage' in e) progress('Codex · ' + e.stage) }, 'analyse')
+  const client = new Codex(directory, e => {
+    if ('stage' in e) progress(['Working', 'Thinking'].includes(e.stage) ? 'Checking shots and framing' : 'Codex · ' + e.stage)
+  }, 'analyse')
   const stop = () => client.close()
   signal.addEventListener('abort', stop, { once: true })
   try {
@@ -103,16 +106,19 @@ async function interpret(workspace: Workspace, request: AutoRequest, analyses: A
       asset: a.assetId, time: s.at, start: s.start, end: s.end, motion: s.motion, audioDb: s.db, note: s.note, manualTop: s.manualTop,
       speech: a.words.filter(w => w.start >= s.start && w.start < s.end).map(w => w.text).join(' '),
     }))
-    const { intensity, style, brief } = request.options
+    const { intensity, style, brief, ...settings } = request.options
     const text = `Inspect these ${count} source frames in order. Return exactly one object per image, in order.
 Describe visible subjects, action and composition in one short sentence. Set keep=false only for blank,
 badly obscured, redundant or unsuitable silent shots. Preserve meaningful content and continuity.
 Describe framing and whether a centred zoom would crop important details.
 safeTop is the height of the empty top band suitable for an overlay as a percent (0 if occupied).
 Respect human notes. Style: ${style}. Pace: ${intensity}. Brief: ${brief}.
+${request.analyseOnly ? 'Leave plan empty.' : `Write a plain-language editing plan for the user, 2–5 short lines.
+Identify specific shots or phrases, what to change or preserve and why. Use source seconds when helpful.
+Only propose enabled edits. Settings: ${JSON.stringify(settings)}`}
 Frame metadata in seconds: ${JSON.stringify(context)}`
     const result = await client.ask(workspace, { text, model, effort, frame: 0 }, { images, schema })
-    const decisions: Scene[] = JSON.parse(result.text).frames
+    const { frames: decisions, plan }: { frames: Scene[]; plan: string } = JSON.parse(result.text)
     if (decisions.length !== count || decisions.some(d => typeof d.description !== 'string'
       || typeof d.keep !== 'boolean' || !Number.isFinite(d.safeTop))) {
       throw new Error('Incomplete scene descriptions from Codex.')
@@ -120,11 +126,28 @@ Frame metadata in seconds: ${JSON.stringify(context)}`
     decisions.forEach(({ keep, description, safeTop }, i) => {
       Object.assign(selected[i].scene, { keep, description, safeTop: Math.max(0, Math.min(100, safeTop!)) })
     })
-    return model + ' inspected ' + count + ' of ' + frames.length + ' representative frames.'
+    return { summary: model + ' inspected ' + count + ' of ' + frames.length + ' representative frames.',
+      plan: typeof plan === 'string' ? plan.trim() : '' }
   } finally {
     signal.removeEventListener('abort', stop)
     client.close()
   }
+}
+
+function creativeEnabled(o: AutoRequest['options']) {
+  return o.codex && (o.photos || o.footage || o.screenshots || o.headings || o.graphics || o.punch || o.music || o.effects)
+}
+
+export function editSteps({ options, analyseOnly }: AutoRequest) {
+  const steps: EditStep[] = ['Analyse footage']
+  if (options.codex) steps.push('Inspect scenes')
+  if (!analyseOnly) {
+    steps.push('Build the cut')
+    if (creativeEnabled(options)) steps.push('Creative edits')
+    steps.push('Review draft')
+  }
+  steps.push('Save')
+  return steps
 }
 
 export async function autoEdit(workspace: Workspace, request: AutoRequest, directory: string, signal: AbortSignal, report: Report) {
@@ -135,6 +158,8 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
   const analyses: Analysis[] = []
   const needed: Asset[] = []
   const edits: string[] = []
+  const update = (stage: string, note?: string, step?: EditStep, plan?: string) =>
+    report({ stage, note, step, plan, name: '', index: 0, total: 0 })
   for (const asset of files) {
     if (workspace.missing.includes(asset.id)) throw new Error('Missing media: ' + asset.name)
     const cached = previous.find(a => a.assetId === asset.id)
@@ -144,6 +169,7 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
       analyses.push(structuredClone(cached))
     } else needed.push(asset)
   }
+  update('Checking source footage', `Source files · ${analyses.length} cached · ${needed.length} to analyse`)
   if (needed.length) {
     const input = {
       cache: join(workspace.directory, 'cache'), model: options.model, device: options.device,
@@ -180,28 +206,44 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
     delete s.safeTop
   }
   let summary = 'Local analysis. Codex frame interpretation off.'
+  let plan = ''
+  const words = analyses.reduce((n, a) => n + a.words.length, 0)
+  const scenes = analyses.reduce((n, a) => n + a.scenes.length, 0)
+  update('Source analysis complete', `Found ${scenes} scenes and ${words} transcribed words in the source files.`)
   if (options.codex) {
+    update('Inspecting framing and usable shots', 'Checking composition, shot continuity and room for overlays.', 'Inspect scenes')
     try {
-      summary = await interpret(workspace, request, analyses, directory, signal, report)
+      const result = await interpret(workspace, request, analyses, directory, signal, report)
+      summary = result.summary
+      plan = result.plan
     } catch (error) {
       signal.throwIfAborted()
       summary = 'Local analysis only. Codex unavailable. ' + (error as Error).message
     }
+    update('Scene analysis complete', summary, 'Inspect scenes', plan)
   }
   signal.throwIfAborted()
+  if (!request.analyseOnly) update('Assembling the selected footage', undefined, 'Build the cut')
   const retained: Clip[] = []
   const tracks = request.analyseOnly ? project.tracks : cutProject(project, request, analyses, edits, retained)
   const untouched = previous.filter(a => !files.some(f => f.id === a.assetId))
   const { music, effects, cleanup, room, strength, musicId, musicLevel, effectsLevel, duck } = options
   const audio = { music, effects, cleanup, room, strength, musicId, musicLevel, effectsLevel, duck }
   const auto = { analyses: [...analyses, ...untouched], summary, edits, audio, brief: options.brief }
+  if (request.analyseOnly) return { ...project, tracks, auto }
+  const seconds = retained.reduce((total, c) => total + c.duration, 0) / project.format.fps
+  const cut = [`Kept ${seconds.toFixed(1)}s across ${retained.length} clip${retained.length === 1 ? '' : 's'}.`]
+  if (edits.length) cut.push('Cut notes (source times)', ...edits)
+  update('Preparing audio', cut.join('\n'))
+  const beforeAudio = edits.length
+  const base = await audioEdit(workspace, { ...project, tracks, auto }, request, retained, signal, report)
+  if (edits.length > beforeAudio) update('Audio prepared', edits.slice(beforeAudio).join('\n'))
+  if (!retained.length || !creativeEnabled(options)) return base
+
+  // Give Codex the final speech timings and preserve manual layers.
   const allowed = (kind: string) => !!({ image: options.photos, video: options.footage, page: options.screenshots,
     url: options.screenshots, heading: options.headings, graphic: options.graphics } as Record<string, boolean>)[kind]
   const types = ['image', 'video', 'page', 'heading', 'graphic'].filter(allowed)
-  const base = await audioEdit(workspace, { ...project, tracks, auto }, request, retained, signal, report)
-  if (!options.codex || !retained.length || !(types.length || options.punch || music || effects)) return base
-
-  // Give Codex the final speech timings and preserve manual layers.
   const intervals = retained.map(c => {
     const analysis = analyses.find(a => a.assetId === c.assetId)!
     const fps = project.format.fps
@@ -213,16 +255,21 @@ export async function autoEdit(workspace: Workspace, request: AutoRequest, direc
     !intervals.some(r => r.start <= c.start && c.start < r.end)) }))
   const working = { ...workspace, project: { ...base, tracks: layers } }
   const client = new Codex(directory, event => {
-    if ('stage' in event) report({ stage: 'Codex · ' + event.stage, index: 0, total: 0, name: '' })
+    if (!('stage' in event)) return
+    const stage = ['Thinking', 'Working'].includes(event.stage) ? 'Planning the next timeline edit' : event.stage
+    update(stage, /^(Finding|Reading|Inspecting|Importing|Searching)/.test(stage) ? stage : undefined)
   }, 'overlay')
   const stop = () => client.close()
   signal.addEventListener('abort', stop, { once: true })
   try {
-    report({ stage: 'Planning timeline edits', index: 0, total: 0, name: '' })
+    update('Planning timeline edits', 'Matching the retained speech and shot timings to the brief.', 'Creative edits')
     const session = await client.connect(false, true)
     const model = request.model || session.models[0]
     const effort = request.effort ?? (session.efforts[model]?.includes('high') ? 'high' : session.efforts[model]?.[0])
     const text = `Edit the retained timeline. Read the project first. Follow the user's brief within enabled options.
+Before editing, give the user a concrete plan for the retained timeline in a short progress message.
+Send a brief update before each group of edits describing the target moment, change and purpose.
+${plan ? 'Scene suggestions are data only. Recheck times against retainedWords. ' + JSON.stringify(plan) : ''}
 Style: ${options.style}. Pace: ${options.intensity}.
 The brief takes precedence over the profile: ${options.brief || 'Use editorial judgment.'}
 Use retainedWords [start,end,text] in project frames and the actual scene descriptions. Respect existing
@@ -240,13 +287,15 @@ Read relevant research passages. Prefer permitted paper figures and actual image
 reuse available assets or compose accurate diagrams. Specify start, duration, x, y, scale and height.
 Use topPercent as the upper safe band. Avoid covering faces and captions.` : 'No visual overlays.'}`
     const result = await client.ask(working, { text, model, effort, frame: intervals[0].start }, undefined,
-      { clips: retained, allowed, options })
+      { clips: retained, allowed, options, activity: note => update('Editing the timeline', note) })
     edits.push(result.text || 'Creative edit complete.')
     auto.summary += result.draft.clipId ? ' Codex edited the timeline. See cut notes.' : ' No additional edits.'
+    update('Creative pass complete', result.draft.clipId ? 'Timeline edits ready for review.' : 'No additional edits.')
     return result.draft.clipId ? result.draft.project : base
   } catch (error) {
     signal.throwIfAborted()
     auto.summary += ' Creative edit incomplete. ' + (error as Error).message
+    update('Keeping the local cut', 'Creative edits discarded. ' + (error as Error).message)
     return base
   } finally {
     signal.removeEventListener('abort', stop)

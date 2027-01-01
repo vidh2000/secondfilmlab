@@ -57,7 +57,8 @@ export function Media({ asset, missing, preview }: { asset: Asset; missing: bool
   </>
 }
 
-export function Library({ workspace, selected, select, importMedia, insert, children }: {
+export function Library({ busy, workspace, selected, select, importMedia, insert, children }: {
+  busy: boolean
   children: React.ReactNode
   workspace: Workspace; selected?: string; select: (id: string) => void; importMedia: () => void
   insert: (asset: Asset, append: boolean) => void
@@ -69,7 +70,7 @@ export function Library({ workspace, selected, select, importMedia, insert, chil
   const matches = assets.filter(asset => (filter === 'all' || asset.kind === filter)
     && [asset.name, asset.credit?.source, asset.credit?.author, asset.credit?.url].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const current = assets.find(a => a.id === selected) ?? assets[0]
-  return <section className="library">
+  return <section className="library" inert={busy}>
       <div className="row">
         <h2>Media library<span className="count">{assets.length}</span></h2>
         <button className="primary" onClick={importMedia} title="Ctrl+I"><Import />Import media</button>

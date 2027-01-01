@@ -293,6 +293,9 @@ export class Codex {
                 project = added.project
                 validateTimeline(project)
                 draft.clipId = added.clip.id
+                const { start, duration, volume } = added.clip
+                const fps = project.format.fps
+                scope?.activity(`Staged ${sound.name} at ${(start / fps).toFixed(2)}s for ${(duration / fps).toFixed(2)}s · ${volume}% volume`)
                 response = JSON.stringify(added.clip)
               } else {
                 this.emit({ stage: 'Cleaning voice' })
@@ -333,6 +336,7 @@ export class Codex {
           } catch (error) {
             success = false
             response = (error as Error).message
+            scope?.activity('Request rejected. ' + response)
             if (params.tool === 'edit_project' || params.tool === 'insert_sound') toolError = response
           }
           this.server.write({ id, result: {
@@ -344,8 +348,9 @@ export class Codex {
           itemId = params.itemId
           reply += delta
           this.emit({ delta })
-        } else if (method === 'item/completed' && params.item.type === 'agentMessage' && params.item.id !== itemId) {
-          reply += (reply ? '\n\n' : '') + params.item.text
+        } else if (method === 'item/completed' && params.item.type === 'agentMessage') {
+          if (params.item.id !== itemId) reply += (reply ? '\n\n' : '') + params.item.text
+          if (params.item.text) scope?.activity(params.item.text)
         } else if (method === 'error' && params.willRetry) {
           this.emit({ stage: 'Codex is retrying the connection' })
         } else if (method === 'turn/completed') {

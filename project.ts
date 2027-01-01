@@ -296,4 +296,8 @@ export type Workspace = {
   canRedo: boolean
 }
 
-export type Progress = { name: string; index: number; total: number; stage: string }
+export type EditStep = 'Analyse footage' | 'Inspect scenes' | 'Build the cut' | 'Creative edits' | 'Review draft' | 'Save'
+export type Progress = {
+  name: string; index: number; total: number; stage: string
+  steps?: EditStep[]; step?: EditStep; plan?: string; note?: string
+}

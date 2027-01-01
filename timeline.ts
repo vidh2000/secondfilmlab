@@ -69,7 +69,7 @@ export function newClip(asset: Asset | undefined, fps: number, start: number, ov
     },
     x: 50, y: overlay ? 25 : 50, scale: overlay ? 42 : 100,
     opacity: 100, rotation: 0, fit: 'contain',
-    volume: overlay && asset?.kind === 'video' ? 0 : 100, fadeIn: 0, fadeOut: 0,
+    volume: 100, fadeIn: 0, fadeOut: 0,
   }
 }
 

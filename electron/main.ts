@@ -12,7 +12,7 @@ import { prepareGuide, referenceFiles, rememberPreference, saveObservations, wit
 import { analyseStyle, book, linkReferences, publicBook, saveBook, styleRoot } from './styles'
 import { proofPath } from './evidence'
 import { review } from './review'
-import { autoEdit, sample } from './analysis'
+import { autoEdit, editSteps, sample } from './analysis'
 import { cleanVoice, insertSound } from './audioEdit'
 import { importSound, library, renameSound, soundFile } from './sounds'
 import { Codex, draftPost, generateStill } from './codex'
@@ -403,11 +403,13 @@ async function setup(window: BrowserWindow) {
     const session = current()
     const directory = join(app.getPath('userData'), 'codex', session.project.id)
     job = new AbortController()
+    const report = (data: Progress) => window.webContents.send('progress', data)
     try {
+      report({ steps: ['Review draft', 'Save'], stage: 'Preparing review', index: 0, total: 0, name: '' })
       const ws = request.codex ? await withGuide(settings.root, session.state()) : session.state()
-      const next = await review(ws, request, directory, job.signal,
-        p => window.webContents.send('progress', p))
+      const next = await review(ws, request, directory, job.signal, report)
       job.signal.throwIfAborted()
+      report({ step: 'Save', stage: 'Saving review', index: 0, total: 0, name: '' })
       await session.edit(next.tracks, { review: next.review })
       return session.state()
     } catch (error) {
@@ -421,7 +423,7 @@ async function setup(window: BrowserWindow) {
     job = new AbortController()
     const report = (data: Progress) => window.webContents.send('progress', data)
     try {
-      report({ stage: 'Preparing footage', index: 0, total: 0, name: '' })
+      report({ steps: editSteps(request), stage: 'Preparing footage', index: 0, total: 0, name: '' })
       await update({ ...settings, auto: { ...request.options, brief: '', musicId: '', duck: 0 } })
       const ws = request.options.codex ? await withGuide(settings.root, session.state()) : session.state()
       let cut = await autoEdit(ws, request, directory, job.signal, report)
@@ -434,6 +436,7 @@ async function setup(window: BrowserWindow) {
           codex: request.options.codex, brief: request.options.brief }, directory, job.signal, report)
       }
       job.signal.throwIfAborted()
+      report({ step: 'Save', stage: 'Saving project', index: 0, total: 0, name: '' })
       await session.edit(cut.tracks, { auto: cut.auto, assets: cut.assets, ...(request.analyseOnly ? {} : { review: cut.review }) })
       return session.state()
     } catch (error) {

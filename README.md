@@ -29,7 +29,7 @@ Run `npm.cmd run installer` to build the x64 Windows installer in `release\`. Ru
 
 - Choose a title, vertical or landscape canvas and 25 or 30 fps. Start with **Import footage**, **Blank timeline**, **Research**, **Topic & ideas**, **My script** or **Record**. **Change** selects a storage root for new projects. The default is `%USERPROFILE%\Documents\secondfilmlab-projects`. Keep projects outside the checkout.
 - Create a project and drop media into the window or use **Import media** (Ctrl+I). Click a thumbnail for source playback. **Build fast preview** creates a smaller cached video for scrubbing. If decoding fails, use **Build compatible preview**. Exports always read the originals.
-- Drag a thumbnail onto a track, double-click to insert at the playhead, or **Append** to the default track. Overlapping inserts get a separate layer. Video overlays start muted. Higher tracks appear in front. The eye hides visuals, M mutes audio and S solos audio.
+- Drag a thumbnail onto a track, double-click to insert at the playhead, or **Append** to the default track. Overlapping inserts get a separate layer. Manually inserted videos start at 100% volume on every track. Auto Edit mutes its visual overlays. Higher tracks appear in front. The eye hides visuals, M mutes audio and S solos audio.
 - Select a clip and drag its body to move or its edges to trim. Hold Alt to bypass snapping. Drag the selected visual in the paused preview or edit its properties. **Text** inserts an editable title. **Colour / Lighting** affects only the selected video. **View original** temporarily bypasses the grade in the monitor.
 - Scrub the ruler, use Space to play/pause, arrows to step a frame (Shift for one second), Home/End to jump, S to split, Ctrl+C/V to copy/paste and Ctrl+D to duplicate. Delete leaves a gap. Timecode is minutes, seconds and frames. Source in is measured in project frames.
 - **Export MP4** (Ctrl+E) starts with your project format. Choose **Instagram Reels** (1080×1920) or **Landscape** (1920×1080) at the project frame rate. Preview the framing before switching aspect ratios. The project canvas stays unchanged.
@@ -67,6 +67,8 @@ The current brief takes priority over reusable preferences. Project notes can ov
 Profiles, linked video paths and colour presets live in `%LOCALAPPDATA%\secondfilmlab\styles\library.json`. Removing a link leaves the video and existing projects intact. Save a personal preset from **Clip → Colour / Lighting** and select it in a style, or leave correction on automatic.
 
 ## Auto Edit
+
+During Auto Edit and Review & Improve, the **Codex** panel shows the current step, upcoming work and a scrollable activity log. When Codex analyses source frames for an edit, it proposes a plan. The log shows staged edits in timeline seconds, review passes and corrections. Scroll up to read earlier entries and return to the bottom to follow updates. Cancel before saving to discard the draft. **Latest draft activity** keeps the last run available in Codex until you close the project.
 
 On a fresh checkout, install Python 3.11 with the Windows `py` launcher. Run `npm.cmd run setup:analysis` once to install [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) in `.tools/analysis` and download the multilingual Small model. Setup detects NVIDIA hardware and installs CUDA libraries inside that environment. Use `npm.cmd run setup:analysis -- --cpu` to skip them. Models are cached under `%LOCALAPPDATA%\secondfilmlab\models`. Switching to Tiny, Base or Medium requires a one-time download.
 

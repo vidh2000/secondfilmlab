@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ArrowUp, BookmarkPlus, Power, RefreshCw, Square, X } from 'lucide-react'
 import type { ChatMessage, ChatResult, ChatSession, Passage, Preference } from '../project'
+import type { Activity as EditLog } from './EditActivity'
 
 const lab = window.lab
 
@@ -20,7 +21,8 @@ function Activity({ stage }: { stage: string }) {
 
 export type Generate = (text: string, passage?: Passage) => void
 
-export function Chat({ visible, send, ref, onModel, saveNote }: {
+export function Chat({ visible, send, ref, onModel, saveNote, activity }: {
+  activity?: EditLog
   ref: Ref<Generate>
   saveNote: (text: string, done: () => void) => void
   onModel: (selection: { model: string; effort?: string }) => void
@@ -43,6 +45,13 @@ export function Chat({ visible, send, ref, onModel, saveNote }: {
   const [preference, suggest] = useState<Preference>()
   const [saved, setSaved] = useState('')
   const log = useRef<HTMLDivElement>(null)
+  const [lastRun, setLastRun] = useState<Pick<EditLog, 'plan' | 'notes'>>()
+  const { plan, notes } = activity ?? {}
+
+  // The draft log belongs to this editor session, separate from the saved chat thread.
+  useEffect(() => {
+    if (notes) setLastRun({ plan, notes })
+  }, [plan, notes])
 
   useEffect(() => onModel({ model, effort }), [model, effort, onModel])
 
@@ -159,6 +168,11 @@ export function Chat({ visible, send, ref, onModel, saveNote }: {
           <strong>{role === 'user' ? 'You' : 'Codex'}</strong><p>{text}</p>
         </div>)}
       {session?.legacy && !error && <p>Choose New chat to enable reference inspection and preference suggestions.</p>}
+      {visible && !!lastRun?.notes?.length && <details className="last-run">
+        <summary>Latest draft activity</summary>
+        {lastRun.plan && <><strong>Codex plan</strong><p>{lastRun.plan}</p></>}
+        {lastRun.notes.map((note, i) => <p key={i}>{note}</p>)}
+      </details>}
       {stream && <div><strong>Codex</strong><p>{stream}</p></div>}
       {changed && <small>Project updated · Ctrl+Z to undo</small>}
       {session && saved && <small>{saved}</small>}

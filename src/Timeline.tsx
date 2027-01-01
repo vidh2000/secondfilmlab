@@ -26,6 +26,7 @@ export function drag(event: ReactPointerEvent, move: (e: PointerEvent) => void, 
 }
 
 type Props = {
+  busy: boolean
   autoEdit: React.ReactNode
   tracks: Track[]
   assets: Asset[]
@@ -43,7 +44,7 @@ type Props = {
   remove: () => void
 }
 
-export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, select, autoEdit,
+export function Timeline({ busy, tracks, assets, fps, frame, playing, selected, seek, select, autoEdit,
   insert, edit, preview, split, duplicate, remove }: Props) {
   const [zoom, setZoom] = useState(65)
   const byId = useMemo(() => new Map(assets.map(a => [a.id, a])), [assets])
@@ -103,7 +104,7 @@ export function Timeline({ tracks, assets, fps, frame, playing, selected, seek, 
     })
   }
 
-  return <section className="timeline">
+  return <section className="timeline" inert={busy}>
     <div className="toolbar row">
       {autoEdit}
       <button className="plain" onClick={() => edit([track('Layer ' + (tracks.length + 1)), ...tracks])}><Plus />Track</button>

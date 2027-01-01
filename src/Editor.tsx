@@ -13,6 +13,7 @@ import { Visuals } from './Visuals'
 import { AudioLibrary } from './AudioLibrary'
 import { Inspector } from './Inspector'
 import { Chat, type Generate } from './Chat'
+import { EditActivity, type Activity } from './EditActivity'
 import { Write } from './Write'
 import { RecordPage } from './Record'
 import type { Page } from './ProjectForm'
@@ -24,6 +25,7 @@ type Props = {
   defaults?: AutoOptions
   workspace: Workspace
   busy: boolean
+  activity?: Activity
   edit: (tracks: Track[], script?: string, writing?: Writing) => void
   page: Page
   setPage: (page: Page) => void
@@ -36,7 +38,7 @@ type Props = {
   preview: (id: string, ready: () => void) => void
 }
 
-export function Editor({ workspace, busy, edit, ask, report, importMedia, preview, exportContext,
+export function Editor({ workspace, busy, activity, edit, ask, report, importMedia, preview, exportContext,
   page, setPage, setRecording, onTake, attach, load, defaults }: Props) {
   const writing = page !== 'Edit' && page !== 'Record'
   const generate = useRef<Generate>(null)
@@ -54,7 +56,8 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   const [bypass, setBypass] = useState<string>()
   const [revision, setRevision] = useState(0)
   const [zoom, setZoom] = useState(1)
-  const [panel, setPanel] = useState('Clip')
+  const [selectedPanel, setPanel] = useState('Clip')
+  const panel = activity ? 'Codex' : selectedPanel
   const [model, setModel] = useState<{ model: string; effort?: string }>({ model: '' })
   useImperativeHandle(exportContext, () => () => {
     player.current?.pause()
@@ -250,7 +253,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
       {writing && <Write project={project} start={page} attach={attach} record={() => setPage('Record')}
         edit={(script, writing) => edit(project.tracks, script, writing)}
         generate={(text, passage) => generate.current?.(text, passage)} />}
-      <Library workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
+      <Library busy={busy} workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
         importMedia={importMedia} insert={insert}>
         <AudioLibrary pause={() => { player.current!.pause(); return player.current!.getCurrentFrame() }}
           inserted={(next, sound) => load(async () => {
@@ -273,7 +276,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
             return next
           })} />
       </Library>
-      <section className="monitor">
+      <section className="monitor" inert={busy}>
         <div className="row">
           <div className="switch">
             <button aria-pressed={!source} onClick={() => setSource(false)}>Timeline</button>
@@ -320,7 +323,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
         </div>}
       </section>
       <section className="sidebar">
-        {writing ? <h2>Codex</h2> : <div className="switch">
+        {writing ? <h2>Codex</h2> : <div className="switch" inert={busy}>
           {['Clip', 'Script', ...(project.auto ? ['Analysis'] : []), ...(project.review ? ['Review'] : []), 'Codex'].map(name => <button key={name} aria-pressed={panel === name}
             onClick={() => { setBypass(undefined); setPanel(name) }}>{name}</button>)}
         </div>}
@@ -335,7 +338,8 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
             const text = e.target.value
             if (text !== (project.script ?? '')) edit(tracks, text)
           }} />}
-        <Chat ref={generate} visible={writing || (page === 'Edit' && panel === 'Codex')} send={chat} onModel={setModel}
+        {activity && <EditActivity activity={activity} />}
+        <Chat ref={generate} activity={activity} visible={!activity && (writing || (page === 'Edit' && panel === 'Codex'))} send={chat} onModel={setModel}
           saveNote={(text, done) => load(async () => {
             const style = project.style ?? research
             const notes = [style.notes, text].filter(Boolean).join('\n')
@@ -345,7 +349,7 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
           })} />
       </section>
     </div>
-    <Timeline tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
+    <Timeline busy={busy} tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
       autoEdit={<><AutoEdit project={project} load={load} selected={clip} {...model} defaults={defaults} pause={() => player.current?.pause()}
         run={request => load(async () => {
           const next = await window.lab.autoEdit(request)

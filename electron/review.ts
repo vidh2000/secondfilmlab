@@ -129,7 +129,13 @@ or clips outside [${request.from},${request.to}). Do not override disabled Auto 
 Direction: ${request.brief}. Editing settings: ${JSON.stringify(request.options)}.
 Audio: ${pass.audio}. Local flags (verify visually): ${JSON.stringify(pass.checks)}
 Project: ${JSON.stringify(context)}`
-    const { model, data } = await inspectImages(ws, directory, request, prompt, images, schema, signal, report)
+    const fps = ws.project.format.fps
+    const range = `${(frames[0] / fps).toFixed(1)}–${(frames.at(-1)! / fps).toFixed(1)}s`
+    const name = `Batch ${Math.floor(i / 8) + 1} of ${Math.ceil(pass.sheets / 8)} · ${range}`
+    const batch = (stage: string, note?: string) => report({ stage, note, name, index: 0, total: 0 })
+    batch('Checking rendered frames', `Checking ${frames.length} frames at ${range} for timing, readability and visual overlaps.`)
+    const { model, data } = await inspectImages(ws, directory, request, prompt, images, schema, signal,
+      p => batch(p.stage === 'Codex · Thinking' || p.stage === 'Codex · Working' ? 'Checking rendered frames' : p.stage))
     pass.status = 'Reviewed rendered frames with ' + model
     for (const p of data.issues as Proposal[]) {
       if (p.frame >= frames[0] && p.frame <= frames.at(-1)! && !proposals.some(q => q.clipId === p.clipId && q.reason === p.reason)) proposals.push(p)
@@ -193,11 +199,14 @@ export async function review(workspace: Workspace, request: ReviewRequest, direc
     const pass: ReviewPass = { id, frames: sampleFrames(project), sheets: 0, audio: '', status: '',
       issues: [], checks: [], changes: [] }
     passes.push(pass)
-    const update = (p: Progress) => report({ ...p, stage: 'Review ' + (i + 1) + ' · ' + p.stage })
+    const update = (p: Progress) => report({ ...p, step: 'Review draft', stage: 'Pass ' + (i + 1) + ' · ' + p.stage })
+    const log = (stage: string, note: string) => update({ stage, note, index: 0, total: 0, name: '' })
+    log('Preparing render', `Review ${i + 1} · ` + (i ? 'Rendering again to verify corrections.' : 'Rendering a draft to check picture and sound.'))
     const missing = project.tracks.flatMap(t => t.clips.filter(c => workspace.missing.includes(c.assetId!)
       || (!c.dry && workspace.missing.includes(c.voiceId!))))
     if (missing.length) {
       pass.status = 'Incomplete. Missing media prevents rendering.'
+      log('Review incomplete', pass.status)
       pass.checks = missing.map(c => ({ clipId: c.id, frame: c.start, reason: 'Missing media' }))
       break
     }
@@ -212,6 +221,7 @@ export async function review(workspace: Workspace, request: ReviewRequest, direc
       pass.checks = checks(project, result)
       const a = result.audio
       pass.audio = 'Peak ' + a.peak + ' dBFS · RMS ' + a.rms + ' dBFS · ' + a.clipped + ' full-scale samples'
+      log('Checking the draft', `${pass.checks.length} local flags · ${pass.audio}`)
       await writeJson(join(folder, 'measurements.json'), { audio: a, checks: pass.checks })
       pass.status = 'Local checks only. Visual AI review incomplete.'
       if (!request.codex) break
@@ -226,8 +236,10 @@ export async function review(workspace: Workspace, request: ReviewRequest, direc
           project = next
           seen.add(JSON.stringify(next.tracks))
           pass.changes.push(finding)
+          log('Applying corrections', `Staged correction at ${(p.frame / project.format.fps).toFixed(2)}s · ${p.reason}`)
         } catch { /* Invalid proposals stay visible as unresolved issues. */ }
       }
+      log('Review complete', `Pass ${i + 1} · ${pass.issues.length} findings · ${pass.changes.length} corrections`)
       if (!pass.changes.length) break
     } catch (error) {
       signal.throwIfAborted()
@@ -237,6 +249,7 @@ export async function review(workspace: Workspace, request: ReviewRequest, direc
         passes[i - 1].changes = []
         pass.status += ' Reverted to the last rendered edit.'
       }
+      log('Review incomplete', pass.status)
       break
     } finally {
       // Keep labelled sheets and measurements for inspection, not duplicate movies.

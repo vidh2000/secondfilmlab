@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { StyleLibrary } from './StyleLibrary'
 import { ArrowLeft, Check, FolderOpen, Redo2, Save, Settings2, Undo2, X } from 'lucide-react'
 import type { ExportContext } from './Export'
-import type { ChatRequest, Progress, Settings, Track, Workspace, Writing } from '../project'
+import type { ChatRequest, Settings, Track, Workspace, Writing } from '../project'
+import { advance, type Activity } from './EditActivity'
 import type { API } from '../electron/preload'
 import { ProjectForm, Projects, type Page } from './ProjectForm'
 import './style.css'
@@ -25,7 +26,8 @@ function App() {
   const [output, setOutput] = useState('')
   const pending = useRef(Promise.resolve())
   const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState<Progress>()
+  const [progress, setProgress] = useState<Activity>()
+  const activity = progress?.steps ? progress : undefined
   const [message, setMessage] = useState('')
   const [dragging, setDragging] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -105,7 +107,7 @@ function App() {
 
   useEffect(() => {
     void run(async () => setSettings(await lab.settings()))
-    return lab.onProgress(setProgress)
+    return lab.onProgress(event => setProgress(previous => advance(previous, event)))
   }, [])
 
   useEffect(() => {
@@ -151,9 +153,9 @@ function App() {
       </div>
       {project && <span className="truncate">{project.title}</span>}
     </header>
-    <div className="body" inert={busy}>
+    <div className="body" inert={busy && !activity}>
       {workspace && project ? <>
-        <nav inert={recording}>
+        <nav inert={recording || busy}>
           <button className="plain" onClick={() => run(async () => {
             setSettings(await lab.settings())
             setWorkspace(undefined)
@@ -184,7 +186,7 @@ function App() {
         </nav>
         <Suspense fallback={<div className="empty">Opening editor…</div>}>
           <Editor key={project.id} exportContext={exportContext} workspace={workspace} edit={edit} ask={ask} busy={busy} report={setMessage}
-            load={load} defaults={settings?.auto}
+            load={load} defaults={settings?.auto} activity={activity}
             page={page} setPage={setPage} attach={url => load(() => lab.attach(url))}
             setRecording={setRecording} onTake={setWorkspace}
             importMedia={() => importMedia()} preview={(id, ready) => run(async () => {
@@ -219,7 +221,7 @@ function App() {
     {output && !message && <aside><span>Exported {output}</span>
       <button onClick={lab.showExport}>Show in folder</button>
       <button title="Dismiss" onClick={() => setOutput('')}><X /></button></aside>}
-    {progress && <aside role="status">
+    {progress && !activity && <aside role="status">
       <span>{progress.stage}{progress.total > 0 && ' (' + progress.index + '/' + progress.total + ')'}
         {progress.name && ' · ' + progress.name}</span>
       <button onClick={lab.cancel}>Cancel</button>

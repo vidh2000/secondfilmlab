@@ -159,6 +159,7 @@ export type EditScope = {
   clips: Clip[]
   allowed: (kind: string) => boolean
   options: AutoOptions
+  activity: (note: string) => void
 }
 
 // Bound inserted layers to the contiguous part of the selected footage.
@@ -255,10 +256,13 @@ export class EditPlan {
       validateWriting(next.writing)
     }
     let clipId = this.clipId
+    const changes: string[] = []
+    const seconds = (frame: number) => (frame / next.format.fps).toFixed(2) + 's'
     for (const op of edits) {
       checkEdit(op)
       if (op.action === 'punchIn') {
         clipId = punchIn(next, op, this.scope)
+        if (this.scope) changes.push(`${seconds(op.start!)} · Zoom +${op.punch}% for ${seconds(op.duration!)}`)
         continue
       }
       if (this.scope) {
@@ -285,9 +289,13 @@ export class EditPlan {
         c.duration = Math.min(c.duration, availableFrames(this.scope.clips, c.start))
         if (c.scale < 100 && !c.title && next.style) c.scale = Math.min(c.scale, next.style.overlayWidth)
         c.automatic = true
+        const label = c.title?.text || c.shape || next.assets.find(a => a.id === c.assetId)?.name || 'Overlay'
+        changes.push(`${seconds(c.start)} · ${label} for ${seconds(c.duration)}`)
       }
     }
     validateTimeline(next)
+    // A rejected batch must never appear in the list of staged edits.
+    if (changes.length) this.scope?.activity('Staged\n' + changes.join('\n'))
     this.project = next
     this.clipId = clipId
     return { staged: edits.length, writingChanged, scriptChanged: script !== undefined, lastClipId: clipId }
