@@ -21,12 +21,60 @@ export type Asset = {
 }
 
 export type Details = { title: string; format: Format }
+export type Grade = {
+  exposure: number
+  contrast: number
+  saturation: number
+  warmth: number
+  shadows: number
+  highlights: number
+  intensity: number
+}
+
+export type Clip = {
+  id: string
+  assetId?: string
+  title?: {
+    text: string
+    font: string
+    size: number
+    bold: boolean
+    colour: string
+    align: 'left' | 'center' | 'right'
+  }
+  // Integer project frames. The end frame is exclusive.
+  start: number
+  duration: number
+  offset: number
+  // Centre and scale in canvas percentages.
+  x: number
+  y: number
+  scale: number
+  rotation: number
+  opacity: number
+  fit: 'cover' | 'contain'
+  grade?: Grade
+  volume: number
+  fadeIn: number
+  fadeOut: number
+}
+
+export type Track = {
+  id: string
+  name: string
+  clips: Clip[]
+  hidden?: boolean
+  muted?: boolean
+  solo?: boolean
+}
+
 export type Project = Details & {
   version: 1
   id: string
   created: string
   updated: string
   assets: Asset[]
+  tracks: Track[]
 }
 
 export type Recent = Details & { directory: string }

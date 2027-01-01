@@ -120,8 +120,16 @@ form input { color: white; margin-top: 9px; font-size: 14px; font-weight: 400 }
 /* Library and source monitor */
 nav { height: 55px; padding: 0 16px; border-bottom: 1px solid var(--line); gap: 6px }
 .divider { height: 20px; width: 1px; background: var(--line) }
-.workspace { display: grid; grid-template-columns: 40% 60%; flex: 1; min-height: 0 }
-.library, .monitor { padding: 18px 21px 22px; gap: 18px; min-width: 0 }
+.editor { display: grid; flex: 1; min-height: 0; grid-template-rows: 1fr clamp(212px, 33vh, 420px) }
+.workspace { display: grid; grid-template-columns: clamp(246px, 24vw, 400px) 1fr clamp(270px, 22vw, 360px); min-height: 0 }
+.library, .monitor, .inspector { padding: 12px; gap: 12px; min-width: 0 }
+.editor button, .editor select { padding: 0 8px; height: 30px; font-size: 12px; gap: 6px }
+.editor h2 { font-size: 14px; flex-shrink: 0 }
+.editor button[aria-pressed=true] { color: var(--accent); background: var(--tint) }
+.editor .drop { flex: 1 }
+.library .row { flex-wrap: wrap }
+.library .row:last-child { margin-top: auto }
+.library .tools select { height: 35px }
 .library { background: var(--panel); border-right: 1px solid var(--line) }
 .count { color: var(--muted); font-weight: 400; font-size: 13px }
 .tools label { flex: 1; position: relative }
@@ -131,8 +139,8 @@ nav { height: 55px; padding: 0 16px; border-bottom: 1px solid var(--line); gap: 
 .drop svg { color: var(--accent); width: 33px; height: 33px }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(99px, 1fr));
+  gap: 8px;
   overflow: auto;
   padding: 3px;
   align-content: start;
@@ -154,7 +162,7 @@ time { position: absolute; bottom: 5px; right: 6px; background: #000b; border-ra
   border-radius: 8px;
   overflow: hidden;
 }
-.screen > img, video { width: 100%; height: 100%; object-fit: contain }
+.screen > img, .screen > video { width: 100%; height: 100%; object-fit: contain }
 .sound { width: min(80%, 540px) }
 .sound img, audio { width: 100% }
 .metadata { gap: 5px; padding: 0 3px; user-select: text }
@@ -162,6 +170,7 @@ time { position: absolute; bottom: 5px; right: 6px; background: #000b; border-ra
 dialog { width: 450px }
 dialog::backdrop { background: #0009 }
 aside {
+  z-index: 10;
   position: fixed;
   bottom: 24px;
   left: 50%;
@@ -176,6 +185,7 @@ aside {
 aside span { max-height: 32vh; overflow: auto; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere }
 aside button { flex: none }
 .drag {
+  z-index: 11;
   position: fixed;
   inset: 56px 12px 12px;
   display: grid;
@@ -190,3 +200,60 @@ aside button { flex: none }
   .new { padding: 22px }
   form { gap: 17px; margin-top: 20px }
 }
+
+/* Program monitor and clip controls */
+.canvas { flex: 1; min-height: 0; overflow: auto; background: #0c0d0e }
+.canvas > div { position: relative }
+.position { position: absolute; inset: 0; cursor: move }
+.transport { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap }
+.transport span, .ruler { font: 12px Consolas, monospace; color: #c0c4cd }
+.inspector { display: flex; flex-direction: column; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel) }
+.inspector > * { flex-shrink: 0 }
+.inspector h2 { padding-top: 9px; border-top: 1px solid var(--line) }
+.inspector .switch button, .field { flex: 1 }
+.inspector textarea {
+  resize: vertical; padding: 9px; font: inherit; background: #131416; border: 1px solid var(--line);
+  border-radius: 6px; color: white; min-height: 70px; user-select: text;
+}
+.field { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px }
+.field:has(input[type=range]) { display: grid; grid-template-columns: 65px 1fr auto }
+input[type=range] { accent-color: var(--accent); cursor: pointer; padding: 0; height: 18px }
+.field input[type=number] { width: 74px; height: 29px; padding: 0 5px; font-variant-numeric: tabular-nums }
+.inspector input[type=color] { width: 37px; height: 30px; padding: 3px }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+
+/* Timeline. Track labels and the ruler stay visible while scrolling. */
+.timeline { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: #191a1e }
+.toolbar { height: 44px; padding: 0 14px; gap: 6px; border-bottom: 1px solid var(--line); flex: none }
+.toolbar input { width: 125px }
+.scroll { overflow: auto; flex: 1 }
+.lanes { position: relative; min-width: 100% }
+.ruler, .lane { display: grid; grid-template-columns: 178px 1fr; border-bottom: 1px solid #303236 }
+.ruler { position: sticky; top: 0; height: 26px; z-index: 4; background: #17181a; cursor: ew-resize }
+.ruler div, .bed { position: relative }
+.ruler span { position: absolute; border-left: 1px solid #54575d; bottom: 0; padding: 0 5px 4px; font-size: 11px }
+.track, .ruler strong { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; padding: 0 7px; background: #202125; border-right: 1px solid #38393e }
+.ruler strong { color: var(--accent); justify-content: center; font-size: 14px; font-weight: 500 }
+.lane { height: clamp(42px, 5.7vh, 63px) }
+.track { gap: 2px; font-size: 12px }
+.track span { flex: 1; padding-left: 4px }
+.track button { padding: 0; width: 21px; height: 20px; border-radius: 4px; border: 0; color: var(--muted); background: transparent }
+.track svg { width: 14px; height: 14px }
+.bed { background: #151618 }
+.bed .clip {
+  position: absolute; top: 3px; bottom: 3px; height: auto; border: 1px solid #ffffff21;
+  border-radius: 5px; padding: 0; background: #30465a; cursor: grab; overflow: hidden; justify-content: start;
+}
+.bed .audio { background: #204640 }
+.bed .image { background: #4b435d }
+.bed .text { background: #584136 }
+.bed .clip[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: white }
+.clip img { height: 100%; width: 60px; object-fit: cover; pointer-events: none }
+.clip.audio img { position: absolute; object-fit: fill; opacity: .65 }
+.clip span { padding: 0 9px; text-shadow: 0 1px 3px black; z-index: 1; pointer-events: none }
+.clip i { position: absolute; top: 0; bottom: 0; width: min(8px, 25%); background: #ffffff15; cursor: ew-resize; z-index: 2 }
+.clip i:hover { background: var(--accent) }
+.clip i:first-of-type { left: 0 }
+.clip i:last-of-type { right: 0 }
+.playhead { position: absolute; top: 0; bottom: 0; left: 178px; transform: translateX(calc(var(--frame) * var(--unit))); width: 1px; background: var(--accent); pointer-events: none; z-index: 2 }
+.playhead::before { content: ''; position: absolute; top: 26px; left: -5px; border: 5px solid transparent; border-top-color: var(--accent) }

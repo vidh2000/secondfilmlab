@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeft, Check, Redo2, Save, Settings2, Undo2, X } from 'lucide-react'
-import type { Progress, Settings, Workspace } from '../project'
+import { ArrowLeft, Check, Download, FolderOpen, Redo2, Save, Settings2, Undo2, X } from 'lucide-react'
+import type { Progress, Settings, Track, Workspace } from '../project'
 import type { API } from '../electron/preload'
 import { ProjectForm, Projects } from './ProjectForm'
-import { Library } from './Library'
 import './style.css'
 
 declare global {
@@ -12,11 +11,13 @@ declare global {
 }
 
 const lab = window.lab
+const Editor = lazy(async () => ({ default: (await import('./Editor.js')).Editor }))
 
 function App() {
   const [settings, setSettings] = useState<Settings>()
   const [workspace, setWorkspace] = useState<Workspace>()
-  const [selected, select] = useState<string>()
+  const [output, setOutput] = useState('')
+  const pending = useRef(Promise.resolve())
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<Progress>()
   const [message, setMessage] = useState('')
@@ -30,7 +31,9 @@ function App() {
     if (busy) return
     setBusy(true)
     setMessage('')
+    setOutput('')
     try {
+      await pending.current
       await action()
     } catch (error) {
       modal.current?.close()
@@ -47,7 +50,6 @@ function App() {
       if (next) {
         modal.current?.close()
         setWorkspace(next)
-        if (next.project.id !== project?.id) select(undefined)
       }
     })
   }
@@ -56,8 +58,21 @@ function App() {
     void run(async () => {
       const { workspace: next, errors } = await lab.importMedia(files)
       setWorkspace(next)
-      if (next.project.assets.length > (project?.assets.length ?? 0)) select(next.project.assets.at(-1)?.id)
       setMessage(errors.join('\n'))
+    })
+  }
+
+  // Update the player immediately. Serialize autosaves with explicit actions and history.
+  function edit(tracks: Track[]) {
+    if (!project || !workspace || busy) return
+    setWorkspace({ ...workspace, project: { ...project, tracks }, canUndo: true, canRedo: false })
+    pending.current = pending.current.then(async () => {
+      try {
+        await lab.edit(tracks)
+      } catch (error) {
+        setMessage('Autosave failed. ' + (error as Error).message)
+        setWorkspace(current => current?.project.tracks === tracks ? workspace : current)
+      }
     })
   }
 
@@ -76,7 +91,11 @@ function App() {
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (busy || modal.current?.open || !e.ctrlKey || e.target instanceof HTMLInputElement) return
+      if (busy || modal.current?.open || !e.ctrlKey) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        if (e.key.toLowerCase() !== 's') return
+        e.target.blur()
+      }
       switch (e.key.toLowerCase()) {
         case 'o': load(() => lab.open()); break
         case 'i': if (project) importMedia(); break
@@ -127,17 +146,22 @@ function App() {
             <Settings2 />{project.format.width} × {project.format.height} · {project.format.fps} fps
           </button>
           <span className="spacer" />
+          <button className="plain" onClick={() => lab.reveal()} title={workspace.directory}><FolderOpen /></button>
           <button className="plain" title="Undo (Ctrl+Z)" disabled={!workspace.canUndo}
             onClick={() => load(() => lab.history('undo'))}><Undo2 /></button>
           <button className="plain" title="Redo (Ctrl+Y)" disabled={!workspace.canRedo}
             onClick={() => load(() => lab.history('redo'))}><Redo2 /></button>
           <button onClick={save} title="Ctrl+S">{saved ? <Check /> : <Save />}{saved ? 'Saved' : 'Save'}</button>
+          <button className="primary" disabled={!project.tracks.some(t => t.clips.length)}
+            onClick={() => run(async () => setOutput(await lab.exportFilm() ?? ''))}><Download />Export MP4</button>
         </nav>
-        <Library key={project.id} workspace={workspace} selected={selected} select={select}
-          importMedia={() => importMedia()} preview={(id, ready) => run(async () => {
-            await lab.preview(id)
-            ready()
-          })} />
+        <Suspense fallback={<div className="empty">Opening editor…</div>}>
+          <Editor key={project.id} workspace={workspace} edit={edit} busy={busy} report={setMessage}
+            importMedia={() => importMedia()} preview={(id, ready) => run(async () => {
+              await lab.preview(id)
+              ready()
+            })} />
+        </Suspense>
         <dialog ref={modal} onClose={() => setEditing(false)}>
           <div className="row"><h1>Project settings</h1>
             <button className="plain" title="Close" onClick={() => modal.current?.close()}><X /></button>
@@ -151,6 +175,9 @@ function App() {
     {dragging && <div className="drag">Drop to import media</div>}
     {message && <aside role="alert"><span>{message}</span>
       <button title="Dismiss" onClick={() => setMessage('')}><X /></button></aside>}
+    {output && !message && <aside><span>Exported {output}</span>
+      <button onClick={lab.showExport}>Show in folder</button>
+      <button title="Dismiss" onClick={() => setOutput('')}><X /></button></aside>}
     {progress && <aside role="status">
       <span>{progress.stage} ({progress.index}/{progress.total}) · {progress.name}</span>
       <button onClick={lab.cancel}>Cancel</button>

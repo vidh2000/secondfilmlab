@@ -9,5 +9,5 @@
     "outDir": "dist",
     "types": ["node", "vite/client"]
   },
-  "include": ["electron", "src", "project.ts"]
+  "include": ["electron", "src", "video", "project.ts", "timeline.ts"]
 }

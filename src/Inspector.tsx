@@ -1,0 +1,122 @@
+import { useState } from 'react'
+import { MousePointer2, RotateCcw } from 'lucide-react'
+import type { Asset, Clip, Grade } from '../project'
+import { original, sourceFrames } from '../timeline'
+
+const presets: Record<string, Grade> = {
+  Original: original,
+  Natural: { ...original, exposure: 8, contrast: 5, saturation: 6, shadows: 6, highlights: -5 },
+  Cinematic: { ...original, contrast: 15, saturation: -13, warmth: -6, shadows: 8, highlights: -12 },
+  Warm: { ...original, warmth: 20, saturation: 5, exposure: 4 },
+}
+
+type Props = {
+  clip?: Clip
+  asset?: Asset
+  fps: number
+  update: (change: Partial<Clip>, preview?: boolean) => void
+  bypass: boolean
+  compare: () => void
+}
+
+function Field({ label, value, min, max, change, slider }: {
+  label: string; value: number; min: number; max: number; slider?: boolean
+  change: (n: number, preview?: boolean) => void
+}) {
+  const [text, setText] = useState<string>()
+  return <label className="field">{label}
+    {slider && <input type="range" min={min} max={max} value={value}
+      onChange={e => change(+e.target.value, true)}
+      onLostPointerCapture={e => change(+e.currentTarget.value)}
+      onKeyUp={e => change(+e.currentTarget.value)} />}
+    <input type="number" min={min} max={max} value={text ?? value}
+      onChange={e => setText(e.target.value)} onKeyDown={e => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+      }} onBlur={e => {
+        const n = e.currentTarget.valueAsNumber
+        if (Number.isFinite(n) && n !== value) change(Math.min(max, Math.max(min, Math.round(n))))
+        setText(undefined)
+      }} />
+  </label>
+}
+
+export function Inspector({ clip, asset, fps, update, bypass, compare }: Props) {
+  const [colour, showColour] = useState(false)
+  if (!clip) return <section className="inspector">
+    <h2>Properties</h2>
+    <div className="empty"><MousePointer2 /><p>Select a timeline clip to edit it.</p></div>
+  </section>
+  const grade = clip.grade ?? original
+  const title = clip.title
+  const video = asset?.kind === 'video'
+  const limit = sourceFrames(asset, fps)
+  function field(key: 'start' | 'duration' | 'offset' | 'x' | 'y' | 'rotation' | 'scale' | 'opacity' | 'volume' | 'fadeIn' | 'fadeOut',
+    label: string, min: number, max: number, slider = false) {
+    return <Field label={label} value={clip![key]} min={min} max={max} slider={slider}
+      change={(n, preview) => update({ [key]: n }, preview)} />
+  }
+
+  return <section className="inspector">
+    <div className="switch">
+      <button aria-pressed={!video || !colour} onClick={() => showColour(false)}>Properties</button>
+      {video && <button aria-pressed={colour} onClick={() => showColour(true)}>Colour / Lighting</button>}
+    </div>
+    {video && colour ? <>
+      <div className="row">
+        <button aria-pressed={bypass} onClick={compare}>{bypass ? 'Show grade' : 'View original'}</button>
+        <button className="plain" onClick={() => update({ grade: undefined })}><RotateCcw />Reset</button>
+      </div>
+      <div className="presets">
+        {Object.entries(presets).map(([label, preset]) => <button key={label}
+          onClick={() => update({ grade: preset })}>{label}</button>)}
+      </div>
+      {(Object.keys(original) as (keyof Grade)[]).map(key =>
+        <Field key={key} label={key[0].toUpperCase() + key.slice(1)} slider
+          min={key === 'intensity' ? 0 : -100} max={100} value={grade[key]}
+          change={(n, preview) => update({ grade: { ...grade, [key]: n } }, preview)} />)}
+    </> : <>
+      {title && <>
+        <textarea aria-label="Title text" value={title.text}
+          onChange={e => update({ title: { ...title, text: e.target.value } }, true)}
+          onBlur={() => update({ title })} />
+        <div className="row">
+          <select aria-label="Font" value={title.font} onChange={e => update({ title: { ...title, font: e.target.value } })}>
+            {['Segoe UI', 'Arial', 'Georgia', 'Consolas', 'Impact'].map(font => <option key={font}>{font}</option>)}
+          </select>
+          <button aria-pressed={title.bold} onClick={() => update({ title: { ...title, bold: !title.bold } })}>Bold</button>
+          <input type="color" aria-label="Text colour" value={title.colour}
+            onChange={e => update({ title: { ...title, colour: e.target.value } })} />
+        </div>
+        <div className="row">
+          <Field label="Size" min={8} max={400} value={title.size} change={size => update({ title: { ...title, size } })} />
+          <select aria-label="Alignment" value={title.align}
+            onChange={e => update({ title: { ...title, align: e.target.value as typeof title.align } })}>
+            <option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option>
+          </select>
+        </div>
+      </>}
+      {asset?.kind !== 'audio' && <>
+        <h2>Transform</h2>
+        <div className="row">{field('x', 'X %', -500, 500)}{field('y', 'Y %', -500, 500)}</div>
+        {field('scale', 'Scale %', 1, 500, true)}
+        {field('opacity', 'Opacity %', 0, 100, true)}
+        <div className="row">
+          {field('rotation', 'Angle °', -360, 360)}
+          {asset && <select aria-label="Framing" value={clip.fit} onChange={e => update({ fit: e.target.value as Clip['fit'] })}>
+            <option value="contain">Fit</option><option value="cover">Crop to fill</option>
+          </select>}
+        </div>
+      </>}
+      <h2>Timing <small>frames</small></h2>
+      {field('start', 'Timeline start', 0, 9999999)}
+      {field('duration', 'Duration', 1, Math.min(9999999, limit - clip.offset))}
+      {isFinite(limit) && field('offset', 'Source in', 0, limit - clip.duration)}
+      {asset?.audioCodec && <>
+        <h2>Audio</h2>
+        {field('volume', 'Volume %', 0, 100, true)}
+        {field('fadeIn', 'Fade in · frames', 0, clip.duration)}
+        {field('fadeOut', 'Fade out · frames', 0, clip.duration)}
+      </>}
+    </>}
+  </section>
+}

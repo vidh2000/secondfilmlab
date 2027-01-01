@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import type { Asset, Details, Project, Settings, Workspace } from '../project'
+import type { Asset, Details, Project, Settings, Track, Workspace } from '../project'
+import { emptyTimeline, end, original, retime, sourceFrames } from '../timeline'
 import { extensions } from './media'
 
 const folders = ['media', 'cache', 'graphics', 'sources', 'audio', 'exports']
@@ -55,6 +56,42 @@ function validate(project: Project) {
     }
     seen.add(asset.id)
   }
+  if (project.tracks === undefined) project.tracks = emptyTimeline() // M01
+  validateTimeline(project)
+}
+
+function validateTimeline({ tracks, assets, format }: Project) {
+  const ids = new Set<string>()
+  function checkId(id: string) {
+    if (!uuid.test(id) || ids.has(id)) throw new Error('Invalid or duplicate timeline ID.')
+    ids.add(id)
+  }
+  if (!Array.isArray(tracks) || !tracks.length) throw new Error('Missing timeline tracks.')
+  for (const name of ['Main', 'Overlay', 'Titles', 'Audio']) {
+    if (!tracks.some(t => t.name === name)) throw new Error('Missing track: ' + name)
+  }
+  for (const row of tracks) {
+    checkId(row.id)
+    if (typeof row.name !== 'string' || !Array.isArray(row.clips)) throw new Error('Invalid track.')
+    let previousEnd = 0
+    for (const c of row.clips) {
+      checkId(c.id)
+      const asset = assets.find(a => a.id === c.assetId)
+      if (c.title ? c.assetId != null || typeof c.title.text !== 'string' || !Number.isFinite(c.title.size)
+        || !/^#[a-f0-9]{6}$/i.test(c.title.colour) || typeof c.title.font !== 'string'
+        : !asset || (asset.kind !== 'image' && !asset.duration)) throw new Error('Invalid clip source.')
+      if (![c.start, c.offset, c.duration, c.fadeIn, c.fadeOut].every(n => Number.isSafeInteger(n) && n >= 0)
+        || c.duration < 1 || c.start < previousEnd || c.offset + c.duration > sourceFrames(asset, format.fps)) {
+        throw new Error('Invalid clip timing or overlap. Use a separate track for overlapping clips.')
+      }
+      if (![c.x, c.y, c.scale, c.opacity, c.rotation, c.volume].every(Number.isFinite)
+        || c.scale <= 0 || c.volume < 0 || c.volume > 100 || !['contain', 'cover'].includes(c.fit)
+        || (c.grade && !Object.keys(original).every(k => Number.isFinite(c.grade![k as keyof typeof original])))) {
+        throw new Error('Invalid clip properties.')
+      }
+      previousEnd = end(c)
+    }
+  }
 }
 
 async function prepareFolders(directory: string) {
@@ -73,7 +110,7 @@ export class Session {
   static async create(root: string, input: Details) {
     const now = new Date().toISOString()
     const project: Project = {
-      version: 1, id: randomUUID(), ...details(input), created: now, updated: now, assets: [],
+      version: 1, id: randomUUID(), ...details(input), created: now, updated: now, assets: [], tracks: emptyTimeline(),
     }
     // The suffix keeps duplicate titles distinct and avoids reserved Windows filenames.
     const slug = project.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').slice(0, 60)
@@ -105,7 +142,15 @@ export class Session {
   }
 
   save(input?: Details) {
+    if (input && input.format.fps !== this.project.format.fps) {
+      return this.edit(retime(this.project, input.format.fps), details(input))
+    }
     return this.commit(input && details(input))
+  }
+
+  edit(tracks: Track[], changes?: Details) {
+    validateTimeline({ ...this.project, ...changes, tracks })
+    return this.commit({ ...changes, tracks })
   }
 
   addAssets(batch: Asset[]) {

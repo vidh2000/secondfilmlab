@@ -4,7 +4,8 @@ import { lstat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Asset, Details, Settings } from '../project'
+import type { Asset, Details, Progress, Settings, Track } from '../project'
+import { lengthFrames } from '../timeline'
 import { extensions, importFile, makePreview, poster, previewPath } from './media'
 import { readSettings, Session, writeJson } from './projects'
 
@@ -138,6 +139,35 @@ async function setup(window: BrowserWindow) {
     await current().save(input)
     return remember(current())
   })
+  handle('edit', (tracks: Track[]) => current().edit(tracks))
+  let lastExport: string | undefined
+  handle('export', async () => {
+    const { directory, project } = current()
+    if (!lengthFrames(project.tracks)) throw new Error('Add a clip before exporting.')
+    const { filePath } = await dialog.showSaveDialog(window, {
+      title: 'Export H.264 / AAC', filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+      defaultPath: join(directory, 'exports', basename(directory) + '.mp4'),
+    })
+    if (!filePath) return
+    if (extname(filePath).toLowerCase() !== '.mp4' ||
+      project.assets.some(a => join(directory, a.path).toLowerCase() === filePath.toLowerCase())) {
+      throw new Error('Choose an MP4 destination outside the source media.')
+    }
+    job = new AbortController()
+    const report = (data: Progress) => window.webContents.send('progress', data)
+    report({ stage: 'Preparing export', name: basename(filePath), index: 0, total: 100 })
+    try {
+      const { exportFilm } = await import('./export.js')
+      await exportFilm(directory, project, filePath, job.signal, report)
+      lastExport = filePath
+      return filePath
+    } catch (error) {
+      if (!job.signal.aborted) throw error
+    } finally {
+      job = undefined
+    }
+  })
+  handle('show-export', () => { if (lastExport) shell.showItemInFolder(lastExport) })
   handle('history', async (direction: 'undo' | 'redo') => {
     await current().history(direction)
     return remember(current())

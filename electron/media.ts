@@ -80,7 +80,7 @@ export async function makePreview(directory: string, asset: Asset, signal: Abort
   const tmp = target + '.' + randomUUID() + extname(target)
   const video = asset.kind === 'audio' ? ['-vn'] : [
     '-vf', "scale='min(iw,1280)':'min(ih,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-pix_fmt', 'yuv420p',
   ]
   try {
     await run('ffmpeg', ['-nostdin', '-i', join(directory, asset.path), ...video,

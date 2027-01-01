@@ -1,18 +1,18 @@
 import { useState } from 'react'
-import { AudioLines, Film, FolderOpen, Image, Import, MonitorPlay, Search, Upload, FileWarning } from 'lucide-react'
+import { AudioLines, Film, Image, Import, Search, Upload, FileWarning, Plus } from 'lucide-react'
 import type { Asset, Workspace } from '../project'
 
 const types = { video: Film, audio: AudioLines, image: Image }
 
 function duration(seconds?: number) {
   if (!seconds) return ''
-  const time = Math.ceil(seconds)
+  const time = Math.max(1, Math.round(seconds))
   return Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0')
 }
 
 type Preview = (id: string, ready: () => void) => void
 
-function Media({ asset, missing, preview }: { asset: Asset; missing: boolean; preview: Preview }) {
+export function Media({ asset, missing, preview }: { asset: Asset; missing: boolean; preview: Preview }) {
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
   const src = 'lab://media/' + asset.id + '?v=' + revision
@@ -49,13 +49,15 @@ function Media({ asset, missing, preview }: { asset: Asset; missing: boolean; pr
     <div className="metadata">
       <strong title={asset.name} className="truncate">{asset.name}</strong>
       <small>{info.join('   ·   ')}</small>
+      {!failed && !missing && asset.kind === 'video' &&
+        <button onClick={rebuild} title="Create a smaller local copy with frequent keyframes for scrubbing">Build fast preview</button>}
     </div>
   </>
 }
 
-export function Library({ workspace, selected, select, importMedia, preview }: {
+export function Library({ workspace, selected, select, importMedia, insert }: {
   workspace: Workspace; selected?: string; select: (id: string) => void; importMedia: () => void
-  preview: Preview
+  insert: (asset: Asset, append: boolean) => void
 }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
@@ -63,8 +65,7 @@ export function Library({ workspace, selected, select, importMedia, preview }: {
   const matches = assets.filter(asset => (filter === 'all' || asset.kind === filter)
     && asset.name.toLowerCase().includes(query.trim().toLowerCase()))
   const current = assets.find(a => a.id === selected) ?? assets[0]
-  return <main className="workspace">
-    <section className="library">
+  return <section className="library">
       <div className="row">
         <h2>Media library<span className="count">{assets.length}</span></h2>
         <button className="primary" onClick={importMedia} title="Ctrl+I"><Import />Import media</button>
@@ -83,6 +84,8 @@ export function Library({ workspace, selected, select, importMedia, preview }: {
             const absent = missing.includes(asset.id)
             const Icon = absent ? FileWarning : types[asset.kind]
             return <button key={asset.id} aria-pressed={current.id === asset.id} title={asset.name}
+              draggable={!absent} onDragStart={e => e.dataTransfer.setData('application/x-lab', asset.id)}
+              onDoubleClick={() => !absent && insert(asset, false)}
               onClick={() => select(asset.id)}>
               <span className="thumb">
                 {absent ? 'Missing file' : <img loading="lazy" alt=""
@@ -93,17 +96,12 @@ export function Library({ workspace, selected, select, importMedia, preview }: {
             </button>
           })}
         </div> : <p className="empty">No matching media</p>}
+        {current && <div className="row">
+          <button disabled={missing.includes(current.id)} onClick={() => insert(current, false)}><Plus />At playhead</button>
+          <button disabled={missing.includes(current.id)} onClick={() => insert(current, true)}>Append</button>
+        </div>}
       </> : <button className="drop empty" onClick={importMedia}>
         <Upload /><strong>Drop media here</strong><span>or browse for video, images and audio</span>
       </button>}
     </section>
-    <section className="monitor">
-      <div className="row">
-        <h2>Source preview</h2>
-        <button onClick={() => window.lab.reveal()} title={workspace.directory}><FolderOpen />Project folder</button>
-      </div>
-      {current ? <Media key={current.id} asset={current} missing={missing.includes(current.id)} preview={preview} />
-        : <div className="empty screen"><MonitorPlay /><p>Import media to preview it here.</p></div>}
-    </section>
-  </main>
 }

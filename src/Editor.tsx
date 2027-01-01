@@ -1,0 +1,239 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Player, type PlayerRef } from '@remotion/player'
+import { Maximize, Pause, Play, StepBack, StepForward } from 'lucide-react'
+import type { Asset, Clip, Track, Workspace } from '../project'
+import { end, fits, lengthFrames, newClip, place, remove, sourceFrames, split } from '../timeline'
+import { Film } from '../video/Film'
+import { Library, Media } from './Library'
+import { Inspector } from './Inspector'
+import { drag, timecode, Timeline } from './Timeline'
+
+type Props = {
+  workspace: Workspace
+  busy: boolean
+  edit: (tracks: Track[]) => void
+  report: (message: string) => void
+  importMedia: () => void
+  preview: (id: string, ready: () => void) => void
+}
+
+export function Editor({ workspace, busy, edit, report, importMedia, preview }: Props) {
+  const { project, missing } = workspace
+  const { format, assets } = project
+  const { width, height, fps } = format
+  const player = useRef<PlayerRef>(null)
+  const [playing, setPlaying] = useState(false)
+  const [frame, setFrame] = useState(0)
+  const editor = useRef<HTMLElement>(null)
+  const [source, setSource] = useState(false)
+  const [mediaId, setMediaId] = useState<string>()
+  const [clipId, setClipId] = useState<string>()
+  const [draft, setDraft] = useState<Track[]>()
+  const [bypass, setBypass] = useState<string>()
+  const [revision, setRevision] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const clipboard = useRef<Clip>(undefined)
+  const tracks = draft ?? project.tracks
+  const row = tracks.find(t => t.clips.some(c => c.id === clipId))
+  const clip = row?.clips.find(c => c.id === clipId)
+  const asset = assets.find(a => a.id === clip?.assetId)
+  const current = assets.find(a => a.id === mediaId) ?? assets[0]
+  const length = lengthFrames(tracks)
+  const inputProps = useMemo(() => ({
+    tracks, format, assets, base: 'lab://media/', bypass, onFailure: report,
+  }), [tracks, format, assets, bypass, report])
+
+  useEffect(() => {
+    const node = player.current!
+    // Playback only moves two clocks and the playhead. Don't reconcile the
+    // entire library, inspector and timeline for every decoded frame.
+    const clocks = editor.current!.querySelectorAll<HTMLElement>('.clock')
+    const cursor = editor.current!.querySelector<HTMLElement>('.playhead')!
+    const refresh = () => {
+      const now = node.getCurrentFrame()
+      clocks.forEach(clock => { clock.textContent = timecode(now, fps) })
+      cursor.style.setProperty('--frame', String(now))
+      if (!node.isPlaying()) setFrame(now)
+    }
+    const play = () => setPlaying(true)
+    const pause = () => {
+      setPlaying(false)
+      setFrame(node.getCurrentFrame())
+    }
+    node.addEventListener('frameupdate', refresh)
+    node.addEventListener('play', play)
+    node.addEventListener('pause', pause)
+    node.addEventListener('ended', pause)
+    return () => {
+      node.removeEventListener('frameupdate', refresh)
+      node.removeEventListener('play', play)
+      node.removeEventListener('pause', pause)
+      node.removeEventListener('ended', pause)
+    }
+  }, [revision, fps, source, current?.id])
+
+  useEffect(() => {
+    if (busy || source) player.current?.pause()
+    if (!current) setSource(false)
+  }, [busy, source, current])
+
+  useEffect(() => {
+    if (frame > Math.max(0, length - 1) && !draft) seek(length - 1)
+  }, [length, draft])
+
+  function seek(target: number) {
+    setSource(false)
+    player.current?.pause()
+    const next = Math.max(0, Math.min(length - 1, target))
+    player.current?.seekTo(next)
+    setFrame(next)
+  }
+
+  function select(c: Clip) {
+    player.current?.pause()
+    setSource(false)
+    setBypass(undefined)
+    setClipId(c.id)
+    const now = player.current!.getCurrentFrame()
+    if (now < c.start || now >= end(c)) seek(c.start)
+  }
+
+  function add(c: Clip, target: Track) {
+    edit(place(tracks, target.id, c))
+    setSource(false)
+    setClipId(c.id)
+    setBypass(undefined)
+    player.current?.pause()
+    // The new clip may extend the old player duration.
+    requestAnimationFrame(() => player.current?.seekTo(c.start))
+  }
+
+  function insert(item?: Asset, append = false, target?: Track, at = player.current!.getCurrentFrame()) {
+    const name = !item ? 'Titles' : item.kind === 'audio' ? 'Audio' : item.kind === 'image' ? 'Overlay' : 'Main'
+    const main = tracks.find(t => t.name === 'Main')!
+    let dest = target ?? tracks.find(t => t.name === name)!
+    const start = append ? lengthFrames([dest]) : at
+    const c = newClip(item, fps, start, !!item && item.kind !== 'audio' && dest !== main)
+    if (!target && dest === main && !fits(main, c)) {
+      dest = tracks.find(t => t.name === 'Overlay')!
+      return add(newClip(item, fps, start, true), dest)
+    }
+    add(c, dest)
+  }
+
+  function update(change: Partial<Clip>, temporary = false) {
+    if (!clip || !row) return
+    const next = { ...clip, ...change }
+    if (!fits(row, next)) return report('That edit overlaps another clip. Move it to a separate track.')
+    setBypass(undefined)
+    const result = place(tracks, row.id, next)
+    if (temporary) setDraft(result)
+    else {
+      setDraft(undefined)
+      if (draft || Object.entries(change).some(([k, value]) => clip[k as keyof Clip] !== value)) edit(result)
+    }
+  }
+
+  function cut() {
+    const now = player.current!.getCurrentFrame()
+    if (!clip || !row || now <= clip.start || now >= end(clip)) return
+    player.current?.pause()
+    const next = split(tracks, row, clip, now, sourceFrames(asset, fps))
+    edit(next)
+    setClipId(next.find(t => t.id === row.id)?.clips.find(c => c.start === now)?.id)
+  }
+
+  function duplicate() {
+    if (clip && row) add({ ...clip, id: crypto.randomUUID(), start: end(clip) }, row)
+  }
+
+  function discard() {
+    if (clip) edit(remove(tracks, clip.id))
+    setClipId(undefined)
+  }
+
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (busy || document.querySelector('dialog[open]') || (e.target as HTMLElement).closest?.('input, textarea, select')) return
+      const k = e.key.toLowerCase()
+      const now = player.current!.getCurrentFrame()
+      if (e.ctrlKey) {
+        if (k === 'c' && clip) clipboard.current = clip
+        else if (k === 'd') duplicate()
+        else if (k === 'v' && clipboard.current) {
+          const copy = clipboard.current
+          if (copy.assetId && !assets.some(a => a.id === copy.assetId)) return report('Restore the source media first.')
+          add({ ...copy, id: crypto.randomUUID(), start: now }, row ?? tracks[0])
+        } else return
+      } else if (k === ' ' && !source) player.current?.toggle()
+      else if (k === 'arrowleft') seek(now - (e.shiftKey ? fps : 1))
+      else if (k === 'arrowright') seek(now + (e.shiftKey ? fps : 1))
+      else if (k === 'home') seek(0)
+      else if (k === 'end') seek(length - 1)
+      else if (k === 's') cut()
+      else if (k === 'delete') discard()
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+
+  const visible = clip && frame >= clip.start && frame < end(clip) && asset?.kind !== 'audio' && !row?.hidden
+  return <main ref={editor} className="editor">
+    <div className="workspace">
+      <Library workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
+        importMedia={importMedia} insert={insert} />
+      <section className="monitor">
+        <div className="row">
+          <div className="switch">
+            <button aria-pressed={!source} onClick={() => setSource(false)}>Timeline</button>
+            <button aria-pressed={source} disabled={!current} onClick={() => setSource(true)}>Source</button>
+          </div>
+          {!source && <select aria-label="Preview zoom" value={zoom} onChange={e => setZoom(+e.target.value)}>
+            <option value={1}>Fit</option><option value={1.5}>150%</option><option value={2}>200%</option>
+          </select>}
+        </div>
+        {source && current && <Media key={current.id} asset={current} missing={missing.includes(current.id)}
+          preview={(id, ready) => preview(id, () => { ready(); setRevision(n => n + 1) })} />}
+        <div className="canvas" hidden={source && !!current}>
+          <div style={{ width: zoom * 100 + '%', height: zoom * 100 + '%' }}>
+            <Player key={revision} ref={player} component={Film} inputProps={inputProps}
+              fps={fps} compositionWidth={width} compositionHeight={height} durationInFrames={Math.max(1, length)}
+              style={{ width: '100%', height: '100%' }} acknowledgeRemotionLicense numberOfSharedAudioTags={0}
+              clickToPlay={false} spaceKeyToPlayOrPause={false} moveToBeginningWhenEnded={false}
+              errorFallback={({ error }) => <p>{error.message}</p>} />
+            {!playing && visible && <div className="position" title="Drag to position the selected clip"
+              onPointerDown={e => {
+                player.current?.pause()
+                const scale = player.current!.getScale()
+                let change: Partial<Clip> | undefined
+                drag(e, p => {
+                  change = {
+                    x: Math.round(clip.x + (p.clientX - e.clientX) * 100 / (width * scale)),
+                    y: Math.round(clip.y + (p.clientY - e.clientY) * 100 / (height * scale)),
+                  }
+                  update(change, true)
+                }, cancel => {
+                  setDraft(undefined)
+                  if (change && !cancel) update(change)
+                })
+              }} />}
+          </div>
+        </div>
+        {(!source || !current) && <div className="transport">
+          <button className="plain" title="Previous frame" onClick={() => seek(frame - 1)}><StepBack /></button>
+          <button title="Play / pause (Space)" disabled={!length} onClick={() => player.current?.toggle()}>
+            {playing ? <Pause /> : <Play />}</button>
+          <button className="plain" title="Next frame" onClick={() => seek(frame + 1)}><StepForward /></button>
+          <span><span className="clock">{timecode(frame, fps)}</span> / {timecode(length, fps)}</span>
+          <button className="plain" title="Full screen" onClick={() => player.current?.requestFullscreen()}><Maximize /></button>
+        </div>}
+      </section>
+      <Inspector key={clipId} clip={clip} asset={asset} fps={fps} update={update}
+        bypass={!!clip && bypass === clip.id} compare={() => setBypass(bypass ? undefined : clip?.id)} />
+    </div>
+    <Timeline tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
+      insert={insert} edit={edit} preview={setDraft} split={cut} duplicate={duplicate} remove={discard} />
+  </main>
+}
