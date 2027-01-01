@@ -4,4 +4,6 @@ av==19.2.0
 numpy==2.2.6
 pillow==11.3.0
 huggingface-hub==0.36.0
+beautifulsoup4==4.12.2
+PyMuPDF==1.28.2
 onnxruntime==1.32.0

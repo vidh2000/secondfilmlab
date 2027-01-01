@@ -1,12 +1,13 @@
 import { createReadStream, existsSync } from 'node:fs'
-import { lstat, rename, rm } from 'node:fs/promises'
+import { lstat, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { availableParallelism } from 'node:os'
 import { extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { makeCancelSignal, openBrowser, renderMedia, selectComposition } from '@remotion/renderer'
-import type { Project, Progress } from '../project'
+import type { ExportOptions, Project, Progress } from '../project'
+import { run } from './media'
 import type { FilmProps } from '../video/Film'
 import { speechTimes } from '../video/audio'
 
@@ -23,6 +24,24 @@ function localBrowser() {
     }
   }
   throw new Error('Export needs a local installation of Chrome or Edge.')
+}
+
+// Sidecars are optional. Never overwrite a separately edited cover or caption.
+export async function saveExtras(output: string, options: ExportOptions, fps: number, signal: AbortSignal) {
+  const base = output.slice(0, -4)
+  async function destination(suffix: string) {
+    const name = base + suffix
+    return (await lstat(name).catch(() => null)) ? base + '-' + randomUUID().slice(0, 8) + suffix : name
+  }
+  if (options.cover != null) {
+    // Seek just before the frame boundary to avoid rounding into the next frame.
+    const seconds = Math.max(0, options.cover - 0.1) / fps
+    await run('ffmpeg', ['-nostdin', '-n', '-ss', String(seconds), '-i', output,
+      '-frames:v', '1', '-q:v', '2', await destination('-cover.jpg')], signal)
+  }
+  if (options.description?.trim()) {
+    await writeFile(await destination('-instagram.txt'), options.description.trim() + '\n', { flag: 'wx', signal })
+  }
 }
 
 export async function exportFilm(directory: string, project: Project, output: string,

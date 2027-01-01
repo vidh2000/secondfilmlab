@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import type { ExportContext } from './Export'
 import { Player, type PlayerRef } from '@remotion/player'
 import { Maximize, Pause, Play, StepBack, StepForward } from 'lucide-react'
 import { research, type Asset, type AutoOptions, type ChatRequest, type ChatResult, type Clip, type Passage, type Track, type Workspace, type Writing } from '../project'
@@ -18,6 +19,7 @@ import type { Page } from './ProjectForm'
 import { drag, timecode, Timeline } from './Timeline'
 
 type Props = {
+  exportContext: Ref<ExportContext>
   load: (action: () => Promise<Workspace | undefined>) => void
   defaults?: AutoOptions
   workspace: Workspace
@@ -34,7 +36,7 @@ type Props = {
   preview: (id: string, ready: () => void) => void
 }
 
-export function Editor({ workspace, busy, edit, ask, report, importMedia, preview,
+export function Editor({ workspace, busy, edit, ask, report, importMedia, preview, exportContext,
   page, setPage, setRecording, onTake, attach, load, defaults }: Props) {
   const writing = page !== 'Edit' && page !== 'Record'
   const generate = useRef<Generate>(null)
@@ -54,6 +56,10 @@ export function Editor({ workspace, busy, edit, ask, report, importMedia, previe
   const [zoom, setZoom] = useState(1)
   const [panel, setPanel] = useState('Clip')
   const [model, setModel] = useState<{ model: string; effort?: string }>({ model: '' })
+  useImperativeHandle(exportContext, () => () => {
+    player.current?.pause()
+    return { ...model, frame: player.current?.getCurrentFrame() ?? 0 }
+  }, [model])
   const clipboard = useRef<Clip>(undefined)
   const tracks = draft ?? project.tracks
   const row = tracks.find(t => t.clips.some(c => c.id === clipId))

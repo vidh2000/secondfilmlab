@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, shell } from 'electron'
 import { createReadStream } from 'node:fs'
 import { lstat, open, type FileHandle } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -7,7 +7,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, Progress, Settings, Sound, Track, VisualQuery, Writing } from '../project'
 import { Visuals } from './visuals'
-import type { Grade, ModelChoice, Preference, ReviewRequest, Style } from '../project'
+import { exportFormat, type ExportOptions, type Grade, type ModelChoice, type Preference, type ReviewRequest, type Style } from '../project'
 import { prepareGuide, referenceFiles, rememberPreference, saveObservations, withGuide } from './guide'
 import { analyseStyle, book, linkReferences, publicBook, saveBook, styleRoot } from './styles'
 import { proofPath } from './evidence'
@@ -15,7 +15,7 @@ import { review } from './review'
 import { autoEdit, sample } from './analysis'
 import { cleanVoice, insertSound } from './audioEdit'
 import { importSound, library, renameSound, soundFile } from './sounds'
-import { Codex, generateStill } from './codex'
+import { Codex, draftPost, generateStill } from './codex'
 import { lengthFrames, newClip, place } from '../timeline'
 import { extensions, finishTake, importFile, makePreview, poster, previewPath } from './media'
 import { extractSource, readSource } from './sources'
@@ -119,12 +119,16 @@ async function serve(request: Request) {
   return net.fetch(pathToFileURL(file).href)
 }
 
-async function importMedia(window: BrowserWindow, paths?: string[]) {
-  const session = current()
-  const files = paths ?? (await dialog.showOpenDialog(window, {
+async function pickMedia(window: BrowserWindow) {
+  return (await dialog.showOpenDialog(window, {
     title: 'Import media', properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Media', extensions }],
   })).filePaths
+}
+
+async function importMedia(window: BrowserWindow, paths?: string[]) {
+  const session = current()
+  const files = paths ?? await pickMedia(window)
   const errors: string[] = []
   const assets: Asset[] = []
   job = new AbortController()
@@ -198,9 +202,16 @@ async function setup(window: BrowserWindow) {
     })
     return filePaths.length ? update({ ...settings, root: filePaths[0] }) : settings
   })
-  handle('create', async (details: Details) => {
+  async function create(details: Details) {
     const data = await book()
     return remember(await Session.create(settings.root, details, data.styles.find(s => s.id === data.defaultId)))
+  }
+  handle('create', create)
+  handle('create-from-media', async (details: Details) => {
+    const files = await pickMedia(window)
+    if (!files.length) return
+    await create(details)
+    return importMedia(window, files)
   })
   handle('styles', async () => publicBook(await book()))
   handle('style-save', async (style: Style, mode: 'project' | 'save' | 'default', observations?: string) => {
@@ -534,9 +545,21 @@ async function setup(window: BrowserWindow) {
     visuals = undefined
   })
   let lastExport: string | undefined
-  handle('export', async () => {
+  handle('copy-text', (text: string) => clipboard.writeText(text))
+  handle('suggest-post', async (choice: ModelChoice) => {
+    const ws = await withGuide(settings.root, current().state())
+    const directory = join(app.getPath('userData'), 'codex', ws.project.id)
+    job = new AbortController()
+    try { return await draftPost(ws, directory, choice, job.signal) }
+    finally { job = undefined }
+  })
+  handle('export', async (options: ExportOptions) => {
     const { directory, project } = current()
-    if (!lengthFrames(project.tracks)) throw new Error('Add a clip before exporting.')
+    const length = lengthFrames(project.tracks)
+    if (!length) throw new Error('Add a clip before exporting.')
+    if (options.cover != null && (!Number.isInteger(options.cover) || options.cover < 0 || options.cover >= length)) {
+      throw new Error('Choose a cover frame inside the video.')
+    }
     const { filePath } = await dialog.showSaveDialog(window, {
       title: 'Export H.264 / AAC', filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
       defaultPath: join(directory, 'exports', basename(directory) + '.mp4'),
@@ -550,9 +573,15 @@ async function setup(window: BrowserWindow) {
     const report = (data: Progress) => window.webContents.send('progress', data)
     report({ stage: 'Preparing export', name: basename(filePath), index: 0, total: 100 })
     try {
-      const { exportFilm } = await import('./export.js')
-      await exportFilm(directory, project, filePath, job.signal, report)
+      const { exportFilm, saveExtras } = await import('./export.js')
+      const format = exportFormat(options.vertical, project.format.fps)
+      await exportFilm(directory, { ...project, format }, filePath, job.signal, report)
       lastExport = filePath
+      if (options.cover != null || options.description) {
+        report({ stage: 'Saving export extras', name: basename(filePath), index: 0, total: 0 })
+        try { await saveExtras(filePath, options, format.fps, job.signal) }
+        catch (error) { throw new Error('MP4 saved to ' + filePath + '. Extras incomplete. ' + (error as Error).message) }
+      }
       return filePath
     } catch (error) {
       if (!job.signal.aborted) throw error
@@ -583,6 +612,7 @@ async function setup(window: BrowserWindow) {
 }
 
 async function start() {
+  app.setAppUserModelId('com.secondailab.secondfilmlab')
   protocol.handle('lab', serve)
   const window = new BrowserWindow({
     width: 1380, height: 900, minWidth: 960, minHeight: 650,

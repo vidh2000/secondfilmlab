@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { Asset, Candidate, Crop, VisualQuery, Workspace } from '../project'
 import { importFile, silentVideo } from './media'
 import { checkCrop } from '../timeline'
+import { python } from './python'
 
 type Result = Candidate & { download?: string; file?: string }
 type Download = { name: string; source: string; url?: string; ext: string; html?: boolean; video?: boolean }
@@ -14,7 +15,7 @@ type Download = { name: string; source: string; url?: string; ext: string; html?
 function fetchPublic<T>(job: object, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
-    const proc = spawn('py', ['-3.11', '-I', '-B', '-X', 'utf8', join(__dirname, '../../python/visual.py')],
+    const proc = spawn(python, ['-I', '-B', '-X', 'utf8', join(__dirname, '../../python/visual.py')],
       { windowsHide: true, timeout: 60000, signal })
     let output = '', error = ''
     proc.stdout.setEncoding('utf8').on('data', part => { output += part })

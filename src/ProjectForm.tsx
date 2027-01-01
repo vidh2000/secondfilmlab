@@ -1,12 +1,12 @@
-import { ArrowRight, Check, Folder, FolderOpen, FolderSearch, FolderPlus, History } from 'lucide-react'
+import { ArrowRight, Check, Folder, FolderOpen, FolderSearch, FolderPlus, History, BookOpen, Lightbulb, FileText, Video, Import } from 'lucide-react'
 import { useState } from 'react'
-import type { Details, Settings } from '../project'
+import { exportFormat, type Details, type Settings } from '../project'
 
 type FormProps = {
   initial?: Details
   root?: string
   chooseRoot?: () => void
-  submit: (details: Details) => void
+  submit: (details: Details, start: Page | 'Import') => void
 }
 
 export function ProjectForm({ initial, root, chooseRoot, submit }: FormProps) {
@@ -16,7 +16,9 @@ export function ProjectForm({ initial, root, chooseRoot, submit }: FormProps) {
 
   return <form onSubmit={e => {
     e.preventDefault()
-    submit({ title, format: { width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, fps } })
+    const button = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement
+    submit({ title, format: exportFormat(vertical, fps) },
+      (button?.value || 'Edit') as Page | 'Import')
   }}>
     <label>Project name
       <input value={title} onChange={e => setTitle(e.target.value)} onFocus={e => e.target.select()}
@@ -47,31 +49,27 @@ export function ProjectForm({ initial, root, chooseRoot, submit }: FormProps) {
         <Folder /><span dir="rtl">{root}</span><strong>Change</strong>
       </button>
     </div>}
-    <button className="primary" disabled={!title.trim()}>
-      {initial ? 'Save changes' : 'Create project'}<ArrowRight />
-    </button>
+    {initial ? <button className="primary">Save changes<ArrowRight /></button> :
+      <div className="starts">
+        <button className="primary" value="Import"><Import />Import footage</button>
+        <button value="Edit">Blank timeline<ArrowRight /></button>
+        <button value="Research"><BookOpen />Research</button>
+        <button value="Topic"><Lightbulb />Topic &amp; ideas</button>
+        <button value="Script"><FileText />My script</button>
+        <button value="Record"><Video />Record</button>
+      </div>}
   </form>
 }
 
 export type Page = 'Research' | 'Topic' | 'Script' | 'Record' | 'Edit'
 
 export function Projects({ settings, chooseRoot, create, open }: {
-  settings: Settings; chooseRoot: () => void; create: (details: Details, page: Page) => void; open: (index?: number) => void
+  settings: Settings; chooseRoot: () => void; create: (details: Details, page: Page | 'Import') => void; open: (index?: number) => void
 }) {
-  const [page, setPage] = useState<Page>('Edit')
   return <main className="home">
     <section className="new">
       <h1><FolderPlus />New project</h1>
-      <label className="row entry">Start with
-        <select value={page} onChange={e => setPage(e.target.value as Page)}>
-          <option value="Edit">Edit / import footage</option>
-          <option value="Research">Research video</option>
-          <option value="Topic">Topic / generate ideas</option>
-          <option value="Script">My own script</option>
-          <option value="Record">Record</option>
-        </select>
-      </label>
-      <ProjectForm root={settings.root} chooseRoot={chooseRoot} submit={input => create(input, page)} />
+      <ProjectForm root={settings.root} chooseRoot={chooseRoot} submit={create} />
     </section>
     <section className="recent">
       <div className="row">

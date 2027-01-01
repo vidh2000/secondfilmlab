@@ -244,6 +244,10 @@ export type StyleBook = {
   styles: Style[]; defaultId: string; references: Reference[]; grades: Record<string, Grade>
 }
 export type ModelChoice = { model?: string; effort?: string }
+export type ExportOptions = { vertical: boolean; cover?: number; description?: string }
+export function exportFormat(vertical: boolean, fps: Format['fps']): Format {
+  return { width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, fps }
+}
 export type ReviewRequest = ModelChoice & { from: number; to: number; codex: boolean; brief: string; options?: AutoOptions }
 export type Finding = { frame: number; clipId: string; reason: string }
 export type ReviewPass = {

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { Asset, Candidate, Clip, Crop, Sound, VisualQuery } from '../project'
-import type { Grade, ModelChoice, Preference, ReviewRequest, Style, StyleBook } from '../project'
+import type { ExportOptions, Grade, ModelChoice, Preference, ReviewRequest, Style, StyleBook } from '../project'
 import type { AutoRequest, ChatEvent, ChatRequest, ChatResult, ChatSession, Details, Progress, Settings, Track, Workspace, Writing } from '../project'
 
 function listen<T>(channel: string, callback: (data: T) => void) {
@@ -40,6 +40,8 @@ const api = {
   settings: (): Promise<Settings> => ipcRenderer.invoke('settings'),
   chooseRoot: (): Promise<Settings> => ipcRenderer.invoke('choose-root'),
   create: (details: Details): Promise<Workspace> => ipcRenderer.invoke('create', details),
+  createFromMedia: (details: Details): Promise<{ workspace: Workspace; errors: string[] } | undefined> =>
+    ipcRenderer.invoke('create-from-media', details),
   open: (index?: number): Promise<Workspace | undefined> => ipcRenderer.invoke('open', index),
   save: (details?: Details): Promise<Workspace> => ipcRenderer.invoke('save', details),
   edit: (tracks: Track[], script?: string, writing?: Writing): Promise<void> => ipcRenderer.invoke('edit', tracks, script, writing),
@@ -57,7 +59,9 @@ const api = {
   autoEdit: (request: AutoRequest): Promise<Workspace | undefined> => ipcRenderer.invoke('auto-edit', request),
   sceneNote: (id: string, index: number, note: string, manualTop?: number): Promise<Workspace> =>
     ipcRenderer.invoke('scene-note', id, index, note, manualTop),
-  exportFilm: (): Promise<string | undefined> => ipcRenderer.invoke('export'),
+  suggestPost: (choice: ModelChoice): Promise<string> => ipcRenderer.invoke('suggest-post', choice),
+  copyText: (text: string): Promise<void> => ipcRenderer.invoke('copy-text', text),
+  exportFilm: (options: ExportOptions): Promise<string | undefined> => ipcRenderer.invoke('export', options),
   showExport: (): Promise<void> => ipcRenderer.invoke('show-export'),
   history: (direction: 'undo' | 'redo'): Promise<Workspace> => ipcRenderer.invoke('history', direction),
   reveal: (): Promise<void> => ipcRenderer.invoke('reveal'),

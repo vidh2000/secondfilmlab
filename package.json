@@ -2,12 +2,14 @@
   "name": "secondfilmlab",
   "version": "0.1.0",
   "private": true,
+  "description": "Local video editing and production for Windows",
   "main": "dist/electron/main.js",
   "scripts": {
     "setup:ffmpeg": "node scripts/ffmpeg.mjs",
     "setup:analysis": "node scripts/analysis.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc && vite build --base ./ --outDir dist/ui && node scripts/bundle.mjs",
+    "installer": "npm run build && electron-builder --config scripts/windows.cjs --win nsis --x64 --publish never",
     "start": "set ELECTRON_RUN_AS_NODE=& electron .",
     "dev": "npm run build && npm start"
   },
@@ -15,7 +17,6 @@
     "@openai/codex": "0.180.0",
     "@remotion/player": "4.0.553",
     "@remotion/renderer": "4.0.553",
-    "lucide-react": "1.98.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.553"
@@ -26,6 +27,8 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "lucide-react": "1.98.0",
     "typescript": "6.0.3",
     "vite": "8.4.6"
   }

@@ -1,6 +1,7 @@
 /* Project entry and shared navigation */
-.entry { margin-top: 18px }
-.entry select { flex: 1 }
+.starts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.starts button, .starts button.primary { height: 38px; margin: 0; padding: 0 7px }
+.new form:has(input:invalid) .starts { opacity: .65 }
 .new form { margin-top: 15px; gap: 16px }
 @media (max-height: 735px) {
   .new { padding: 16px 22px }

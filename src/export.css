@@ -1,0 +1,9 @@
+dialog.delivery { color: inherit; width: min(730px, 94vw); max-height: 94vh; overflow: auto; padding: 22px }
+.delivery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 14px }
+.delivery-grid > div { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.delivery select { display: block; width: 100%; margin-top: 7px }
+.delivery p { color: var(--muted); font-size: 12px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere }
+.delivery textarea { background: #131416; color: white; border: 1px solid var(--line); border-radius: 7px; padding: 10px; resize: vertical; font: inherit }
+.delivery input[type=checkbox] { margin: 0 8px 0 0; vertical-align: middle; width: 16px; height: 16px; accent-color: var(--accent) }
+.delivery input[type=range] { flex: 1; width: 0; padding: 0 }
+.delivery output { font-variant-numeric: tabular-nums; font-size: 12px }

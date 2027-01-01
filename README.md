@@ -2,9 +2,15 @@
 
 Local Windows video editor with project folders, multitrack editing and offline MP4 export.
 
-## Run on Windows
+## Install on Windows
 
-Use 64-bit Windows 11, Node.js 24 with npm and an installed Chrome or Edge for export. From this checkout in PowerShell, run
+Run `release\secondfilmlab-Setup-0.1.0.exe` and choose the install location. The installer defaults to your Windows account under `%LOCALAPPDATA%\Programs\secondfilmlab`. Start **secondfilmlab** from the Start menu or desktop. The local build is unsigned. Windows may show an unknown publisher notice.
+
+The installer includes Electron, the Codex CLI, FFmpeg, FFprobe and a private Python runtime for transcription, research and review. Keep Chrome or Edge installed for rendering. Your existing Codex sign-in, settings, downloaded models and projects stay separate from the program files. On another PC the first transcription downloads the chosen speech model.
+
+## Develop on Windows
+
+Use 64-bit Windows 11, Node.js 24 with npm, 64-bit Python 3.11 with the Windows `py` launcher and Chrome or Edge. From this checkout in PowerShell, run
 
 ```powershell
 npm.cmd ci
@@ -17,14 +23,18 @@ The FFmpeg setup command verifies the SHA-256 of the [Gyan Windows essentials bu
 
 `npm.cmd run dev` builds and launches the app. Use `npm.cmd start` to reopen an existing build. Run `npm.cmd run typecheck` or `npm.cmd run build` for checks.
 
+Run `npm.cmd run installer` to build the x64 Windows installer in `release\`. Run both setup commands above before packaging, including FFmpeg even if you already have it on PATH. The installer includes the GPU libraries present in the local analysis environment. Run the new installer to update the installed app after source changes.
+
 ## Use
 
-- Choose a title, vertical or landscape canvas and 25 or 30 fps. **Change** selects a storage root for new projects. The default is `%USERPROFILE%\Documents\secondfilmlab-projects`. Keep projects outside the checkout.
+- Choose a title, vertical or landscape canvas and 25 or 30 fps. Start with **Import footage**, **Blank timeline**, **Research**, **Topic & ideas**, **My script** or **Record**. **Change** selects a storage root for new projects. The default is `%USERPROFILE%\Documents\secondfilmlab-projects`. Keep projects outside the checkout.
 - Create a project and drop media into the window or use **Import media** (Ctrl+I). Click a thumbnail for source playback. **Build fast preview** creates a smaller cached video for scrubbing. If decoding fails, use **Build compatible preview**. Exports always read the originals.
 - Drag a thumbnail onto a track, double-click to insert at the playhead, or **Append** to the default track. Overlapping inserts get a separate layer. Video overlays start muted. Higher tracks appear in front. The eye hides visuals, M mutes audio and S solos audio.
 - Select a clip and drag its body to move or its edges to trim. Hold Alt to bypass snapping. Drag the selected visual in the paused preview or edit its properties. **Text** inserts an editable title. **Colour / Lighting** affects only the selected video. **View original** temporarily bypasses the grade in the monitor.
 - Scrub the ruler, use Space to play/pause, arrows to step a frame (Shift for one second), Home/End to jump, S to split, Ctrl+C/V to copy/paste and Ctrl+D to duplicate. Delete leaves a gap. Timecode is minutes, seconds and frames. Source in is measured in project frames.
-- **Export MP4** saves the timeline in the project format to a chosen location. Cancel leaves an existing output untouched. Use **Show in folder** to locate the result.
+- **Export MP4** (Ctrl+E) starts with your project format. Choose **Instagram Reels** (1080×1920) or **Landscape** (1920×1080) at the project frame rate. Preview the framing before switching aspect ratios. The project canvas stays unchanged.
+- Scrub the preview or step a frame at a time and enable **Save frame as JPEG** to extract a cover from the finished video. Enable **Instagram description** for an editable draft from your captions or script. **Draft with Codex** sends project context through your existing account. You can copy the text or export it beside the MP4 as a UTF-8 file. Nothing is posted.
+- **Choose location & export** opens the Windows save dialog. Cancel during rendering leaves an existing output untouched. Use **Show in folder** to locate the result. Optional files end in `-cover.jpg` and `-instagram.txt`. Existing extras are preserved.
 - Click the resolution in the toolbar to edit project settings. Changes and imports save automatically. Ctrl+S saves explicitly. Ctrl+Z and Ctrl+Y undo and redo within the session. Undoing an import leaves its files on disk.
 - Return to **Projects** for recent projects. To move a project, close it and move the entire folder. Use **Open project** (Ctrl+O) to select its `project.json`. Restore missing files at the paths shown in the preview.
 
@@ -33,7 +43,7 @@ The FFmpeg setup command verifies the SHA-256 of the [Gyan Windows essentials bu
 Choose a starting point on **New project**, then switch between **Write**, **Record** and **Edit** at any time. Imported footage and manual scripts work without research or Codex.
 
 - **Research** accepts public article links, arXiv links, DOIs and PDFs up to 64 MB each. Read the extracted text, add notes or paste a summary. Text and PDF copies stay in `sources/`. Removing a source from the list keeps its files. For restricted or script-rendered pages, attach an authorised PDF or paste notes. Scanned pages need a text layer.
-- Source extraction uses Python 3.11 with PyMuPDF and Beautiful Soup. Both were already installed here. For a fresh machine use `py -3.11 -m pip install PyMuPDF==1.28.2 beautifulsoup4==4.12.2` in the Python installation visible to `py -3.11 -I`. Check PyMuPDF licensing before distribution.
+- Source extraction uses PyMuPDF and Beautiful Soup from the same private Python environment as analysis. Check PyMuPDF licensing before distribution.
 - **Topic & ideas** accepts a brief and audience. **Generate ideas** uses Codex. Choose a hook, edit the angle and use **Generate script & plan**. The script, outline and storyboard are editable. For current claims, supply sources. Check the original evidence and citations before publishing.
 - Select script text, enter a direction and choose **Rewrite selection**. Without a selection, revise the active document. The words-per-minute slider estimates speaking time. **Approve script** saves a separate recording copy. Further edits and Codex turns leave it unchanged.
 - **Record** offers rehearsal with a draft, a separately approved script or no script. Float the reader near a lens, mirror it for a physical prompter or use full screen. Space plays or pauses, R resets, ↑/↓ adjust speed. Drag the progress slider to resume at a passage.
@@ -117,7 +127,7 @@ Chat and generation actions use your online ChatGPT allowance. Project tools can
 - M07 follow-up — Frame-based beat detection and snapping, optional ducking and prompt-directed zooms, music and effects. Verified Astra placed a 9% zoom, a selected music passage and two effects three frames apart in a selected range. Checked project reopening and local editing without generated zooms or effects.
 - [x] M08 — Style Library, rendered review and corrections, colour presets and editor shortcuts. Verified the Windows build, folder import and default inheritance in Electron. Astra analysed two synthetic references, moved a heading off captions, removed a four-frame unrelated title and checked the revised render. Verified review locks and ranges, undo, redo, reopen and H.264/AAC exports of a 6.32 s vertical speech example and a 2 s landscape silent example.
 - M08 feedback — Verified Astra inspected a requested sheet, identified the coloured shapes and suggested a preference. Checked that approval made it available in a project without a profile, that replacing it removed the old wording and that the test left the real guide untouched.
-- [ ] M09 — Windows installer, project shortcuts, export presets, thumbnail selection and editable Instagram copy.
+- [x] M09 — Built and installed the Windows x64 app with desktop and Start menu shortcuts. In the installed app, imported a synthetic clip, added a title and reopened the vertical project. Generated a Codex description, verified edited text saved beside the export and decoded the selected JPEG cover and 1920×1080 H.264/AAC MP4 at 25 fps. The installed Python runtime detected the NVIDIA GPU.
 - [ ] Deferred until after M09 — Calibrate against the user's references and phone recordings. Produce and assess a real research reel and an ordinary video when footage is available.
 
 Electron main owns the project, history, atomic JSON writes, FFmpeg jobs and settings in `app.getPath('userData')`. The sandboxed React UI uses a small preload bridge and requests assets by ID. `project.ts` defines the shared format. Originals are copied into `media/` with relative paths. Derived previews and thumbnails live in `cache/`.

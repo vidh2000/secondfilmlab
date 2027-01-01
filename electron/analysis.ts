@@ -7,6 +7,7 @@ import { end } from '../timeline'
 import { Codex } from './codex'
 import { audioEdit } from './audioEdit'
 import { cutProject, targets } from './cuts'
+import { python } from './python'
 
 type Report = (data: Progress) => void
 
@@ -16,7 +17,7 @@ export function sample(directory: string, id: string, index: number) {
 
 export function worker<T = Analysis[]>(input: object, signal: AbortSignal, report: Report) {
   const root = join(__dirname, '../..')
-  const child = spawn(join(root, '.tools/analysis/Scripts/python.exe'), [
+  const child = spawn(python, [
     '-B', '-E', '-s', '-X', 'utf8', join(root, 'python/analyse.py'),
   ], { windowsHide: true })
   // On Windows the virtual environment launcher creates a second Python process.

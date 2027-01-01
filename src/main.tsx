@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { StyleLibrary } from './StyleLibrary'
-import { ArrowLeft, Check, Download, FolderOpen, Redo2, Save, Settings2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, Check, FolderOpen, Redo2, Save, Settings2, Undo2, X } from 'lucide-react'
+import type { ExportContext } from './Export'
 import type { ChatRequest, Progress, Settings, Track, Workspace, Writing } from '../project'
 import type { API } from '../electron/preload'
 import { ProjectForm, Projects, type Page } from './ProjectForm'
@@ -14,6 +15,7 @@ declare global {
 
 const lab = window.lab
 const Editor = lazy(async () => ({ default: (await import('./Editor.js')).Editor }))
+const Export = lazy(async () => ({ default: (await import('./Export.js')).Export }))
 
 function App() {
   const [settings, setSettings] = useState<Settings>()
@@ -29,6 +31,8 @@ function App() {
   const [saved, setSaved] = useState(false)
   const [editing, setEditing] = useState(false)
   const modal = useRef<HTMLDialogElement>(null)
+  const exportContext = useRef<ExportContext>(null)
+  const exportButton = useRef<HTMLButtonElement>(null)
   const project = workspace?.project
 
   async function run(action: () => Promise<void>) {
@@ -114,6 +118,7 @@ function App() {
       switch (e.key.toLowerCase()) {
         case 'o': load(async () => { const next = await lab.open(); if (next) setPage('Edit'); return next }); break
         case 'i': if (project) importMedia(); break
+        case 'e': exportButton.current?.click(); break
         case 's': if (project) save(); break
         case 'z':
         case 'y':
@@ -172,11 +177,13 @@ function App() {
           <button className="plain" title="Redo (Ctrl+Y)" disabled={!workspace.canRedo}
             onClick={() => load(() => lab.history('redo'))}><Redo2 /></button>
           <button onClick={save} title="Ctrl+S">{saved ? <Check /> : <Save />}{saved ? 'Saved' : 'Save'}</button>
-          <button className="primary" disabled={!project.tracks.some(t => t.clips.length)}
-            onClick={() => run(async () => setOutput(await lab.exportFilm() ?? ''))}><Download />Export MP4</button>
+          <Suspense fallback={null}>
+            <Export key={project.id} ref={exportButton} project={project} context={() => exportContext.current?.() ?? { frame: 0 }}
+              submit={options => run(async () => setOutput(await lab.exportFilm(options) ?? ''))} />
+          </Suspense>
         </nav>
         <Suspense fallback={<div className="empty">Opening editor…</div>}>
-          <Editor key={project.id} workspace={workspace} edit={edit} ask={ask} busy={busy} report={setMessage}
+          <Editor key={project.id} exportContext={exportContext} workspace={workspace} edit={edit} ask={ask} busy={busy} report={setMessage}
             load={load} defaults={settings?.auto}
             page={page} setPage={setPage} attach={url => load(() => lab.attach(url))}
             setRecording={setRecording} onTake={setWorkspace}
@@ -195,9 +202,15 @@ function App() {
       </> : settings && <Projects settings={settings}
         chooseRoot={() => run(async () => setSettings(await lab.chooseRoot()))}
         create={(input, start) => load(async () => {
-          const next = await lab.create(input)
+          if (start === 'Import') {
+            const result = await lab.createFromMedia(input)
+            if (!result) return
+            setMessage(result.errors.join('\n'))
+            setPage('Edit')
+            return result.workspace
+          }
           setPage(start)
-          return next
+          return lab.create(input)
         })} open={index => load(async () => { setPage('Edit'); return lab.open(index) })} />}
     </div>
     {dragging && <div className="drag">Drop to import media</div>}
