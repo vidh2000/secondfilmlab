@@ -250,6 +250,9 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; padding: 0; he
 /* Timeline. Track labels and the ruler stay visible while scrolling. */
 .timeline { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: #191a1e }
 .toolbar { height: 44px; padding: 0 14px; gap: 6px; border-bottom: 1px solid var(--line); flex: none }
+.edit-tools:not([hidden]) { display: contents }
+.edit-tools > button { flex: none }
+.bed:has(.clip[inert]) { cursor: ew-resize }
 .toolbar > label input { width: 125px }
 .scroll { overflow: auto; flex: 1 }
 .lanes { position: relative; min-width: 100% }

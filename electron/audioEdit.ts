@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Asset, AutoRequest, Clip, Progress, Project, Sound, Workspace } from '../project'
+import type { Asset, AutoRequest, Clip, EditReport, Project, Sound, Workspace } from '../project'
 import { end, fits, newClip, place, sourceFrames, track } from '../timeline'
 import { run } from './media'
 import { library, projectSound } from './sounds'
@@ -100,7 +100,7 @@ function clearCues(project: Project, from: number, to: number) {
 }
 
 export async function audioEdit(workspace: Workspace, project: Project, request: AutoRequest, retained: Clip[],
-  signal: AbortSignal, report: (data: Progress) => void) {
+  signal: AbortSignal, report: EditReport) {
   if (!retained.length) return project
   const { options: o, scope } = request
   const { fps } = project.format
@@ -110,15 +110,17 @@ export async function audioEdit(workspace: Workspace, project: Project, request:
   const until = scope === 'project' ? Infinity : scope === 'range' ? request.to : original ? end(original) : to
   project = { ...project, tracks: clearCues(project, scope === 'project' ? 0 : from, until) }
   const auto = project.auto!
-  const stage = (stage: string, name = '') => report({ stage, name, index: 0, total: 0 })
+  const preview = (stage: string) => report({ stage, name: '', index: 0, total: 0 }, project)
+  preview('Preparing audio')
   if (o.cleanup) {
     const spoken = retained.filter(c => {
       const a = auto.analyses.find(a => a.assetId === c.assetId)
       return c.volume && !c.voiceId && a?.speech?.some(([start, stop]) => start * fps < c.offset + c.duration && stop * fps > c.offset)
     })
     if (spoken.length) {
-      stage('Cleaning recorded speech')
+      report({ stage: 'Cleaning recorded speech', name: '', index: 0, total: 0 })
       project = await cleanVoice(workspace, project, spoken.map(c => c.id), o.strength, o.room, signal, true)
+      preview('Speech cleaned')
       auto.edits.push('Voice cleanup · ' + spoken.length + ' clips at ' + o.strength + '%')
     }
   }
@@ -135,6 +137,7 @@ export async function audioEdit(workspace: Workspace, project: Project, request:
         start = end(added.clip)
       }
       auto.edits.push('Music · ' + song.name)
+      preview('Soundtrack added')
     }
   }
   return project

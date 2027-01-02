@@ -300,4 +300,6 @@ export type EditStep = 'Analyse footage' | 'Inspect scenes' | 'Build the cut' | 
 export type Progress = {
   name: string; index: number; total: number; stage: string
   steps?: EditStep[]; step?: EditStep; plan?: string; note?: string
+  draft?: Pick<Project, 'tracks' | 'assets'> & { speech: import('./video/audio').Speech }
 }
+export type EditReport = (progress: Progress, draft?: Project) => void

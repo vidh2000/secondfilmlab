@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, Progress, Settings, Sound, Track, VisualQuery, Writing } from '../project'
+import type { Asset, AutoRequest, ChatRequest, ChatResult, Crop, Details, EditReport, Progress, Settings, Sound, Track, VisualQuery, Writing } from '../project'
+import { speechTimes } from '../video/audio'
 import { Visuals } from './visuals'
 import { exportFormat, type ExportOptions, type Grade, type ModelChoice, type Preference, type ReviewRequest, type Style } from '../project'
 import { prepareGuide, referenceFiles, rememberPreference, saveObservations, withGuide } from './guide'
@@ -30,6 +31,7 @@ protocol.registerSchemesAsPrivileged([{
 }])
 
 let active: Session | undefined
+let draftAssets: Asset[] | undefined
 let visuals: Visuals | undefined
 let job: AbortController | undefined
 let busy = false
@@ -107,7 +109,7 @@ async function serve(request: Request) {
     if (!(await lstat(file).catch(() => null))?.isFile()) return new Response(null, { status: 404 })
     return net.fetch(pathToFileURL(file).href)
   }
-  const asset = session.project.assets.find(a => a.id === pathname.slice(1))
+  const asset = (draftAssets ?? session.project.assets).find(a => a.id === pathname.slice(1))
   if (!asset || !['media', 'poster'].includes(hostname)) return new Response(null, { status: 404 })
   const proxy = previewPath(session.directory, asset)
   let file = join(session.directory, asset.path)
@@ -398,12 +400,26 @@ async function setup(window: BrowserWindow) {
   })
   ipcMain.on('chat-cancel', () => codex?.cancel())
   ipcMain.on('disconnect', disconnect)
+  // Let the player resolve new media without touching the saved project or its undo history.
+  function editReporter(signal: AbortSignal): EditReport {
+    return (progress, draft) => {
+      if (signal.aborted || job?.signal !== signal) return
+      if (draft) {
+        draftAssets = draft.assets
+        progress = { ...progress, draft: {
+          tracks: draft.tracks, assets: draft.assets, speech: speechTimes(draft.auto?.analyses),
+        } }
+      }
+      window.webContents.send('progress', progress)
+    }
+  }
+
   handle('review', async (request: ReviewRequest) => {
     if (chatting) throw new Error('Finish the current Codex turn first.')
     const session = current()
     const directory = join(app.getPath('userData'), 'codex', session.project.id)
     job = new AbortController()
-    const report = (data: Progress) => window.webContents.send('progress', data)
+    const report = editReporter(job.signal)
     try {
       report({ steps: ['Review draft', 'Save'], stage: 'Preparing review', index: 0, total: 0, name: '' })
       const ws = request.codex ? await withGuide(settings.root, session.state()) : session.state()
@@ -414,14 +430,17 @@ async function setup(window: BrowserWindow) {
       return session.state()
     } catch (error) {
       if (!job.signal.aborted) throw error
-    } finally { job = undefined }
+    } finally {
+      draftAssets = undefined
+      job = undefined
+    }
   })
   handle('auto-edit', async (request: AutoRequest) => {
     if (chatting) throw new Error('Finish the current Codex turn first.')
     const session = current()
     const directory = join(app.getPath('userData'), 'codex', session.project.id)
     job = new AbortController()
-    const report = (data: Progress) => window.webContents.send('progress', data)
+    const report = editReporter(job.signal)
     try {
       report({ steps: editSteps(request), stage: 'Preparing footage', index: 0, total: 0, name: '' })
       await update({ ...settings, auto: { ...request.options, brief: '', musicId: '', duck: 0 } })
@@ -442,6 +461,7 @@ async function setup(window: BrowserWindow) {
     } catch (error) {
       if (!job.signal.aborted) throw error
     } finally {
+      draftAssets = undefined
       job = undefined
     }
   })

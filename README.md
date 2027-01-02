@@ -68,7 +68,9 @@ Profiles, linked video paths and colour presets live in `%LOCALAPPDATA%\secondfi
 
 ## Auto Edit
 
-During Auto Edit and Review & Improve, the **Codex** panel shows the current step, upcoming work and a scrollable activity log. When Codex analyses source frames for an edit, it proposes a plan. The log shows staged edits in timeline seconds, review passes and corrections. Scroll up to read earlier entries and return to the bottom to follow updates. Cancel before saving to discard the draft. **Latest draft activity** keeps the last run available in Codex until you close the project.
+During Auto Edit and Review & Improve, the **Codex** panel shows the current step, upcoming work and a scrollable activity log. When Codex analyses source frames for an edit, it proposes a plan. The log shows staged edits in timeline seconds, review passes and corrections. Scroll up to read earlier entries and return to the bottom to follow updates. **Latest draft activity** keeps the last run available in Codex until you close the project.
+
+**Live draft** appears when the first draft is ready. The timeline updates after cuts, audio changes, accepted batches of Codex edits and each round of review corrections. Press Space to play or pause, drag across the ruler or clips to scrub, or use the arrow keys to step through the draft. Manual editing stays locked. Cancel before saving to restore the original timeline and playhead. A completed edit can be undone with Ctrl+Z.
 
 On a fresh checkout, install Python 3.11 with the Windows `py` launcher. Run `npm.cmd run setup:analysis` once to install [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) in `.tools/analysis` and download the multilingual Small model. Setup detects NVIDIA hardware and installs CUDA libraries inside that environment. Use `npm.cmd run setup:analysis -- --cpu` to skip them. Models are cached under `%LOCALAPPDATA%\secondfilmlab\models`. Switching to Tiny, Base or Medium requires a one-time download.
 

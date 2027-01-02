@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Clip, Finding, Progress, Project, ReviewPass, ReviewRequest, Workspace } from '../project'
+import type { Clip, EditReport, Finding, Project, ReviewPass, ReviewRequest, Workspace } from '../project'
 import { end, lengthFrames } from '../timeline'
 import { EditPlan } from './editPlan'
 import { inspectImages, measure, proofPath, sheet, type Evidence, type Report } from './evidence'
@@ -184,7 +184,7 @@ export function repair(project: Project, request: ReviewRequest, proposal: Propo
 }
 
 export async function review(workspace: Workspace, request: ReviewRequest, directory: string,
-  signal: AbortSignal, report: Report) {
+  signal: AbortSignal, report: EditReport) {
   let project = workspace.project
   const length = lengthFrames(project.tracks)
   if (!length || request.from < 0 || request.from >= request.to || request.to > length) throw new Error('Choose a non-empty review range.')
@@ -199,9 +199,10 @@ export async function review(workspace: Workspace, request: ReviewRequest, direc
     const pass: ReviewPass = { id, frames: sampleFrames(project), sheets: 0, audio: '', status: '',
       issues: [], checks: [], changes: [] }
     passes.push(pass)
-    const update = (p: Progress) => report({ ...p, step: 'Review draft', stage: 'Pass ' + (i + 1) + ' · ' + p.stage })
-    const log = (stage: string, note: string) => update({ stage, note, index: 0, total: 0, name: '' })
-    log('Preparing render', `Review ${i + 1} · ` + (i ? 'Rendering again to verify corrections.' : 'Rendering a draft to check picture and sound.'))
+    const update: EditReport = (p, draft) => report({ ...p, step: 'Review draft', stage: 'Pass ' + (i + 1) + ' · ' + p.stage }, draft)
+    const log = (stage: string, note: string, draft?: Project) => update({ stage, note, index: 0, total: 0, name: '' }, draft)
+    // Send the corrections together before the next render, even for a pass with hundreds of fixes.
+    log('Preparing render', `Review ${i + 1} · ` + (i ? 'Rendering again to verify corrections.' : 'Rendering a draft to check picture and sound.'), project)
     const missing = project.tracks.flatMap(t => t.clips.filter(c => workspace.missing.includes(c.assetId!)
       || (!c.dry && workspace.missing.includes(c.voiceId!))))
     if (missing.length) {
@@ -249,7 +250,7 @@ export async function review(workspace: Workspace, request: ReviewRequest, direc
         passes[i - 1].changes = []
         pass.status += ' Reverted to the last rendered edit.'
       }
-      log('Review incomplete', pass.status)
+      log('Review incomplete', pass.status, project)
       break
     } finally {
       // Keep labelled sheets and measurements for inspection, not duplicate movies.

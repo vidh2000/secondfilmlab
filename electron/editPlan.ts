@@ -159,7 +159,7 @@ export type EditScope = {
   clips: Clip[]
   allowed: (kind: string) => boolean
   options: AutoOptions
-  activity: (note: string) => void
+  activity: (note: string, draft?: Project) => void
 }
 
 // Bound inserted layers to the contiguous part of the selected footage.
@@ -295,7 +295,7 @@ export class EditPlan {
     }
     validateTimeline(next)
     // A rejected batch must never appear in the list of staged edits.
-    if (changes.length) this.scope?.activity('Staged\n' + changes.join('\n'))
+    if (changes.length) this.scope?.activity('Staged\n' + changes.join('\n'), next)
     this.project = next
     this.clipId = clipId
     return { staged: edits.length, writingChanged, scriptChanged: script !== undefined, lastClipId: clipId }

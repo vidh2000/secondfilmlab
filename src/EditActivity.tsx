@@ -11,6 +11,7 @@ export function advance(previous: Activity | undefined, event: Progress): Activi
   const notes = current?.notes ?? []
   return {
     ...event, steps, step: event.step ?? current?.step ?? steps[0], plan: event.plan ?? current?.plan,
+    draft: event.draft ?? current?.draft,
     notes: event.note ? [...notes, event.note] : notes,
   }
 }

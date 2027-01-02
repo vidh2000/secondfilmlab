@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { ExportContext } from './Export'
 import { Player, type PlayerRef } from '@remotion/player'
 import { Maximize, Pause, Play, StepBack, StepForward } from 'lucide-react'
@@ -43,13 +43,16 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
   const writing = page !== 'Edit' && page !== 'Record'
   const generate = useRef<Generate>(null)
   const { project, missing } = workspace
-  const { format, assets } = project
+  const { format } = project
+  const live = activity?.draft
+  const assets = live?.assets ?? project.assets
   const { width, height, fps } = format
   const player = useRef<PlayerRef>(null)
   const [playing, setPlaying] = useState(false)
   const [frame, setFrame] = useState(0)
   const editor = useRef<HTMLElement>(null)
-  const [source, setSource] = useState(false)
+  const [showSource, setSource] = useState(false)
+  const source = showSource && !activity
   const [mediaId, setMediaId] = useState<string>()
   const [clipId, setClipId] = useState<string>()
   const [draft, setDraft] = useState<Track[]>()
@@ -64,17 +67,18 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
     return { ...model, frame: player.current?.getCurrentFrame() ?? 0 }
   }, [model])
   const clipboard = useRef<Clip>(undefined)
-  const tracks = draft ?? project.tracks
+  const tracks = live?.tracks ?? draft ?? project.tracks
   const row = tracks.find(t => t.clips.some(c => c.id === clipId))
   const clip = row?.clips.find(c => c.id === clipId)
   const asset = assets.find(a => a.id === clip?.assetId)
   const visibleAssets = useMemo(() => assets.filter(a => !a.cleaned), [assets])
   const current = visibleAssets.find(a => a.id === mediaId) ?? visibleAssets[0]
   const length = lengthFrames(tracks)
-  const speech = useMemo(() => speechTimes(project.auto?.analyses), [project.auto])
+  const speech = useMemo(() => live?.speech ?? speechTimes(project.auto?.analyses), [live, project.auto])
+  const compare = activity ? undefined : bypass
   const inputProps = useMemo(() => ({
-    tracks, format, assets, speech, base: 'lab://media/', bypass, onFailure: report,
-  }), [tracks, format, assets, speech, bypass, report])
+    tracks, format, assets, speech, base: 'lab://media/', bypass: compare, onFailure: report,
+  }), [tracks, format, assets, speech, compare, report])
 
   useEffect(() => {
     const node = player.current!
@@ -103,20 +107,35 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
       node.removeEventListener('pause', pause)
       node.removeEventListener('ended', pause)
     }
-  }, [revision, fps, source, current?.id])
+  }, [revision, fps, source, current?.id, length])
+
+  const previewing = !!activity
+  const beforePreview = useRef<{ project: typeof project; frame: number }>(undefined)
+  useLayoutEffect(() => {
+    if (previewing) {
+      beforePreview.current ??= { project, frame }
+    } else if (beforePreview.current) {
+      // A successful save replaces the project. Cancel and errors keep the original.
+      const before = beforePreview.current
+      beforePreview.current = undefined
+      if (before.project === project) {
+        player.current?.pause()
+        player.current?.seekTo(before.frame)
+        setFrame(before.frame)
+        return
+      }
+    }
+    if (!draft && !playing && frame > Math.max(0, length - 1)) seek(length - 1)
+  }, [previewing, project, length, draft, playing, frame])
 
   useEffect(() => {
-    if (busy || source || page !== 'Edit') player.current?.pause()
+    if ((busy && !previewing) || source || page !== 'Edit') player.current?.pause()
     if (page !== 'Edit') setSource(false)
     if (!current) setSource(false)
-  }, [busy, source, current, page])
-
-  useEffect(() => {
-    if (frame > Math.max(0, length - 1) && !draft) seek(length - 1)
-  }, [length, draft])
+  }, [busy, previewing, source, current?.id, page])
 
   function seek(target: number) {
-    setSource(false)
+    if (!activity) setSource(false)
     player.current?.pause()
     const next = Math.max(0, Math.min(length - 1, target))
     player.current?.seekTo(next)
@@ -216,10 +235,12 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (page !== 'Edit' || busy || document.querySelector('dialog[open]') || (e.target as HTMLElement).closest?.('input, textarea, select')) return
+      if (page !== 'Edit' || (busy && !previewing) || document.querySelector('dialog[open]') ||
+        (e.target as HTMLElement).closest?.('input, textarea, select')) return
       const k = e.key.toLowerCase()
       const now = player.current!.getCurrentFrame()
       if (e.ctrlKey) {
+        if (busy) return
         if (k === 'c' && clip) clipboard.current = clip
         else if (k === 'd') duplicate()
         else if (k === 'v' && clipboard.current) {
@@ -227,7 +248,7 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
           if (copy.assetId && !assets.some(a => a.id === copy.assetId)) return report('Restore the source media first.')
           add({ ...copy, id: crypto.randomUUID(), start: now, autoSound: undefined }, row ?? tracks[0])
         } else return
-      } else if (k === ' ' && !source) player.current?.toggle()
+      } else if (k === ' ' && !source && length) player.current?.toggle()
       else if (k === 'arrowleft') seek(now - (e.shiftKey ? fps : 1))
       else if (k === 'arrowright') seek(now + (e.shiftKey ? fps : 1))
       else if (k === 'arrowup' || k === 'arrowdown') {
@@ -236,6 +257,7 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
       }
       else if (k === 'home') seek(0)
       else if (k === 'end') seek(length - 1)
+      else if (busy) return
       else if (k === 's') cut()
       else if (k === 'delete') discard()
       else return
@@ -253,7 +275,8 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
       {writing && <Write project={project} start={page} attach={attach} record={() => setPage('Record')}
         edit={(script, writing) => edit(project.tracks, script, writing)}
         generate={(text, passage) => generate.current?.(text, passage)} />}
-      <Library busy={busy} workspace={workspace} selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
+      <Library busy={busy} workspace={live ? { ...workspace, project: { ...project, assets } } : workspace}
+        selected={mediaId} select={id => { setMediaId(id); setSource(true) }}
         importMedia={importMedia} insert={insert}>
         <AudioLibrary pause={() => { player.current!.pause(); return player.current!.getCurrentFrame() }}
           inserted={(next, sound) => load(async () => {
@@ -276,11 +299,11 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
             return next
           })} />
       </Library>
-      <section className="monitor" inert={busy}>
+      <section className="monitor" inert={busy && !activity}>
         <div className="row">
           <div className="switch">
-            <button aria-pressed={!source} onClick={() => setSource(false)}>Timeline</button>
-            <button aria-pressed={source} disabled={!current} onClick={() => setSource(true)}>Source</button>
+            <button aria-pressed={!source} onClick={() => setSource(false)} disabled={previewing}>{live ? 'Live draft' : 'Timeline'}</button>
+            <button aria-pressed={source} disabled={busy || !current} onClick={() => setSource(true)}>Source</button>
           </div>
           {!source && <select aria-label="Preview zoom" value={zoom} onChange={e => setZoom(+e.target.value)}>
             <option value={1}>Fit</option><option value={1.5}>150%</option><option value={2}>200%</option>
@@ -295,7 +318,7 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
               style={{ width: '100%', height: '100%' }} acknowledgeRemotionLicense numberOfSharedAudioTags={0}
               clickToPlay={false} spaceKeyToPlayOrPause={false} moveToBeginningWhenEnded={false}
               errorFallback={({ error }) => <p>{error.message}</p>} />
-            {!playing && visible && <div className="position" title="Drag to position the selected clip"
+            {!busy && !playing && visible && <div className="position" title="Drag to position the selected clip"
               onPointerDown={e => {
                 player.current?.pause()
                 const scale = player.current!.getScale()
@@ -349,7 +372,7 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
           })} />
       </section>
     </div>
-    <Timeline busy={busy} tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
+    <Timeline readOnly={previewing} tracks={tracks} assets={assets} fps={fps} frame={frame} playing={playing} selected={clip} seek={seek} select={select}
       autoEdit={<><AutoEdit project={project} load={load} selected={clip} {...model} defaults={defaults} pause={() => player.current?.pause()}
         run={request => load(async () => {
           const next = await window.lab.autoEdit(request)
@@ -357,7 +380,7 @@ export function Editor({ workspace, busy, activity, edit, ask, report, importMed
             setPanel(request.analyseOnly || !next.project.review ? 'Analysis' : 'Review')
             setClipId(undefined)
             setBypass(undefined)
-            seek(request.scope === 'range' ? request.from : request.scope === 'clip' ? clip?.start ?? 0 : 0)
+            setSource(false)
           }
           return next
         })} />

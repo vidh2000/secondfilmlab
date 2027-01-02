@@ -295,7 +295,7 @@ export class Codex {
                 draft.clipId = added.clip.id
                 const { start, duration, volume } = added.clip
                 const fps = project.format.fps
-                scope?.activity(`Staged ${sound.name} at ${(start / fps).toFixed(2)}s for ${(duration / fps).toFixed(2)}s · ${volume}% volume`)
+                scope?.activity(`Staged ${sound.name} at ${(start / fps).toFixed(2)}s for ${(duration / fps).toFixed(2)}s · ${volume}% volume`, project)
                 response = JSON.stringify(added.clip)
               } else {
                 this.emit({ stage: 'Cleaning voice' })

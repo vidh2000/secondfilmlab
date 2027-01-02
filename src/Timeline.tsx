@@ -26,7 +26,7 @@ export function drag(event: ReactPointerEvent, move: (e: PointerEvent) => void, 
 }
 
 type Props = {
-  busy: boolean
+  readOnly: boolean
   autoEdit: React.ReactNode
   tracks: Track[]
   assets: Asset[]
@@ -44,7 +44,7 @@ type Props = {
   remove: () => void
 }
 
-export function Timeline({ busy, tracks, assets, fps, frame, playing, selected, seek, select, autoEdit,
+export function Timeline({ readOnly, tracks, assets, fps, frame, playing, selected, seek, select, autoEdit,
   insert, edit, preview, split, duplicate, remove }: Props) {
   const [zoom, setZoom] = useState(65)
   const byId = useMemo(() => new Map(assets.map(a => [a.id, a])), [assets])
@@ -104,19 +104,22 @@ export function Timeline({ busy, tracks, assets, fps, frame, playing, selected, 
     })
   }
 
-  return <section className="timeline" inert={busy}>
+  return <section className="timeline">
     <div className="toolbar row">
-      {autoEdit}
-      <button className="plain" onClick={() => edit([track('Layer ' + (tracks.length + 1)), ...tracks])}><Plus />Track</button>
-      <button className="plain" onClick={() => insert()}><Type />Text</button>
-      <div className="divider" />
-      <button title="Split at playhead (S)" className="plain" onClick={split}
-        disabled={!selected || (!playing && (frame <= selected.start || frame >= end(selected)))}><Scissors /></button>
-      <button title="Duplicate (Ctrl+D)" className="plain" disabled={!selected} onClick={duplicate}><Copy /></button>
-      <button title="Delete and leave gap (Delete)" className="plain" disabled={!selected} onClick={remove}><Trash2 /></button>
+      <div className="edit-tools" hidden={readOnly}>
+        {autoEdit}
+        <button className="plain" onClick={() => edit([track('Layer ' + (tracks.length + 1)), ...tracks])}><Plus />Track</button>
+        <button className="plain" onClick={() => insert()}><Type />Text</button>
+        <div className="divider" />
+        <button title="Split at playhead (S)" className="plain" onClick={split}
+          disabled={!selected || (!playing && (frame <= selected.start || frame >= end(selected)))}><Scissors /></button>
+        <button title="Duplicate (Ctrl+D)" className="plain" disabled={!selected} onClick={duplicate}><Copy /></button>
+        <button title="Delete and leave gap (Delete)" className="plain" disabled={!selected} onClick={remove}><Trash2 /></button>
+      </div>
+      {readOnly && <small>Read only · Space to play or pause · Drag to scrub</small>}
       <span className="spacer" />
-      <button title="Snap to music beats, cuts and playhead (hold Alt to bypass)" aria-pressed={snap}
-        className="plain" onClick={() => setSnap(!snap)}><Magnet />Snap</button>
+      {!readOnly && <button title="Snap to music beats, cuts and playhead (hold Alt to bypass)" aria-pressed={snap}
+        className="plain" onClick={() => setSnap(!snap)}><Magnet />Snap</button>}
       <label className="row">Zoom<input aria-label="Timeline zoom" type="range" min="5" max="360"
         value={zoom} onChange={e => setZoom(+e.target.value)} /></label>
     </div>
@@ -136,7 +139,7 @@ export function Timeline({ busy, tracks, assets, fps, frame, playing, selected, 
         {tracks.map((row, i) => {
           const update = (change: Partial<Track>) => edit(tracks.map(t => t === row ? { ...t, ...change } : t))
           return <div className="lane" key={row.id} data-row={row.id}>
-            <div className="track">
+            <div className="track" inert={readOnly}>
               <div>
                 <button disabled={!i} title="Raise track" onClick={() => moveTrack(i, i - 1)}><ChevronUp /></button>
                 <button disabled={i === tracks.length - 1} title="Lower track" onClick={() => moveTrack(i, i + 1)}><ChevronDown /></button>
@@ -154,6 +157,7 @@ export function Timeline({ busy, tracks, assets, fps, frame, playing, selected, 
             <div className="bed" onPointerDown={scrub}
               onDragOver={e => e.preventDefault()}
               onDrop={e => {
+                if (readOnly) return
                 const asset = assets.find(a => a.id === e.dataTransfer.getData('application/x-lab'))
                 if (asset) insert(asset, false, row, at(e.clientX))
               }}>
@@ -164,8 +168,9 @@ export function Timeline({ busy, tracks, assets, fps, frame, playing, selected, 
                 return <button className={'clip ' + (c.captionOf ? 'subtitle' : asset?.kind ?? 'text')} key={c.id}
                   aria-pressed={c.id === selected?.id} title={label + ' · ' + c.duration + ' frames'}
                   style={{ left: c.start * unit, width: c.duration * unit }}
-                  onPointerDown={e => startDrag(e, row, c, asset)}
+                  inert={readOnly} onPointerDown={readOnly ? undefined : e => startDrag(e, row, c, asset)}
                   onDrop={e => {
+                    if (readOnly) return
                     const item = assets.find(a => a.id === e.dataTransfer.getData('application/x-lab'))
                     if (e.shiftKey && asset && asset.kind !== 'audio' && item && item.kind !== 'audio') {
                       e.stopPropagation()

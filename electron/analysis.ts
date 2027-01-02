@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Analysis, Asset, AutoRequest, Clip, EditStep, Progress, Scene, Workspace } from '../project'
+import type { Analysis, Asset, AutoRequest, Clip, EditReport, EditStep, Progress, Scene, Workspace } from '../project'
 import { end } from '../timeline'
 import { Codex } from './codex'
 import { audioEdit } from './audioEdit'
@@ -150,7 +150,7 @@ export function editSteps({ options, analyseOnly }: AutoRequest) {
   return steps
 }
 
-export async function autoEdit(workspace: Workspace, request: AutoRequest, directory: string, signal: AbortSignal, report: Report) {
+export async function autoEdit(workspace: Workspace, request: AutoRequest, directory: string, signal: AbortSignal, report: EditReport) {
   const { project } = workspace
   const { options } = request
   const { files } = targets(project, request)
@@ -287,7 +287,8 @@ Read relevant research passages. Prefer permitted paper figures and actual image
 reuse available assets or compose accurate diagrams. Specify start, duration, x, y, scale and height.
 Use topPercent as the upper safe band. Avoid covering faces and captions.` : 'No visual overlays.'}`
     const result = await client.ask(working, { text, model, effort, frame: intervals[0].start }, undefined,
-      { clips: retained, allowed, options, activity: note => update('Editing the timeline', note) })
+      { clips: retained, allowed, options, activity: (note, draft) =>
+        report({ stage: 'Editing the timeline', note, index: 0, total: 0, name: '' }, draft) })
     edits.push(result.text || 'Creative edit complete.')
     auto.summary += result.draft.clipId ? ' Codex edited the timeline. See cut notes.' : ' No additional edits.'
     update('Creative pass complete', result.draft.clipId ? 'Timeline edits ready for review.' : 'No additional edits.')
@@ -295,7 +296,8 @@ Use topPercent as the upper safe band. Avoid covering faces and captions.` : 'No
   } catch (error) {
     signal.throwIfAborted()
     auto.summary += ' Creative edit incomplete. ' + (error as Error).message
-    update('Keeping the local cut', 'Creative edits discarded. ' + (error as Error).message)
+    report({ stage: 'Keeping the local cut', note: 'Creative edits discarded. ' + (error as Error).message,
+      index: 0, total: 0, name: '' }, base)
     return base
   } finally {
     signal.removeEventListener('abort', stop)
